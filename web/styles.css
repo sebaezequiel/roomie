@@ -42,6 +42,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 14px;
+  overflow: hidden;  /* las ventanas salen y entran deslizándose desde fuera de la pantalla */
 }
 button, input, textarea, select { font: inherit; color: inherit; font-variant-ligatures: none; }
 .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -53,6 +54,7 @@ button, input, textarea, select { font: inherit; color: inherit; font-variant-li
   border: var(--borde);
   box-shadow: 0 0 0 3px var(--gris), 0 0 0 6px var(--tinta);
 }
+.principal[hidden], .bienvenida[hidden] { display: none; }
 .principal {
   width: min(1280px, 100%);
   height: 100%;
@@ -134,7 +136,7 @@ button.b:active { background: #cfcfcf; }
   box-shadow: 6px 6px 0 var(--gris-medio);
   padding: 4px;
 }
-.menu-item.abierto .desplegable { display: block; }
+.menu-item.abierto .desplegable { display: block; animation: desplegar .16s steps(4) both; }
 .desplegable button {
   display: block;
   width: 100%;
@@ -351,6 +353,8 @@ button.b:active { background: #cfcfcf; }
   cursor: pointer;
   box-shadow: 4px 4px 0 var(--gris-medio);
 }
+.preguntar button, .boton { transition: transform .08s, box-shadow .08s; }
+.preguntar button:hover:not(:disabled), .boton:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--gris-medio); }
 .preguntar button:active:not(:disabled), .boton:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--gris-medio); }
 .preguntar button:disabled, .boton:disabled { color: #999; cursor: default; box-shadow: none; }
 .boton.primario { background: var(--degrade); color: #fff; }
@@ -444,6 +448,63 @@ button.b:active { background: #cfcfcf; }
 .lista button:hover .detalle, .lista a:hover .detalle { color: #eee; }
 .error { color: #c0392b; min-height: 1em; }
 
+/* ---------- Bienvenida ---------- */
+
+.bienvenida {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(620px, calc(100vw - 28px));
+  height: fit-content;
+  max-height: calc(100dvh - 28px);
+  display: flex;
+  flex-direction: column;
+  z-index: 10;
+}
+.bienvenida-cuerpo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 26px 26px;
+  text-align: center;
+  overflow-y: auto;
+}
+.bienvenida-globo {
+  position: relative;
+  margin: 0 0 10px;
+  background: #fff;
+  border: var(--borde);
+  box-shadow: 6px 6px 0 var(--gris-medio);
+  padding: 10px 18px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.bienvenida-globo::before, .bienvenida-globo::after {
+  content: ""; position: absolute; top: 100%; left: 50%; clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.bienvenida-globo::before { width: 26px; height: 22px; background: var(--tinta); }
+.bienvenida-globo::after { left: calc(50% + 3px); width: 18px; height: 15px; background: #fff; margin-top: -1px; }
+.bienvenida-escena { width: min(400px, 100%); animation: flotar 2.4s steps(4) infinite; }
+.bienvenida-lema { margin: 0; font-size: 20px; color: #444; }
+.boton.grande {
+  margin-top: 6px;
+  padding: 14px 34px 14px 28px;
+  font-size: 28px;
+  box-shadow: 6px 6px 0 var(--gris-medio);
+}
+.boton.grande::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 18px;
+  margin-right: 14px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  animation: titilar 1s steps(2) infinite;
+}
+.bienvenida-estado { margin: 0; min-height: 1.3em; font-size: 15px; color: #666; }
+
 /* ---------- Pantalla de inicio ---------- */
 
 .dialogo.ancho { width: min(760px, calc(100vw - 28px)); }
@@ -502,6 +563,8 @@ button.b:active { background: #cfcfcf; }
 @keyframes titilar { 0% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes aparecer { 0% { opacity: 0; transform: translateY(16px) scale(.96); } 100% { opacity: 1; transform: none; } }
 @keyframes saltito { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes flotar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes desplegar { 0% { clip-path: inset(0 0 100% 0); transform: translateY(-6px); } 100% { clip-path: inset(-12px); transform: none; } }
 @keyframes puntos { 0% { opacity: .2; } 100% { opacity: 1; } }
 
 /* ---------- Celular ---------- */
@@ -535,6 +598,10 @@ button.b:active { background: #cfcfcf; }
   .nube { left: 92px; top: -14px; }
   .pie { display: none; }
   .inicio .inicio-cabecera img { width: 120px; }
+  .bienvenida-cuerpo { padding: 18px 16px 20px; }
+  .bienvenida-globo { font-size: 18px; }
+  .bienvenida-lema { font-size: 17px; }
+  .boton.grande { font-size: 22px; padding: 12px 24px 12px 20px; }
   .inicio .inicio-cabecera p { margin-bottom: 20px; font-size: 16px; }
   .preguntar { padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
   .preguntar input, .preguntar button { font-size: 16px; }

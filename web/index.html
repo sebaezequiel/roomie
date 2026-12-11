@@ -12,7 +12,25 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <div class="ventana principal" id="ventana">
+  <section class="ventana bienvenida" id="bienvenida" aria-labelledby="bienvenida-titulo">
+    <header class="titulo">
+      <h1 id="bienvenida-titulo">Roomie</h1>
+      <div class="botones-ventana" aria-hidden="true">
+        <span class="b b-min"></span><span class="b b-max"></span><span class="b b-x"></span>
+      </div>
+    </header>
+    <div class="bienvenida-cuerpo">
+      <p class="bienvenida-globo">¡Hola! ¿Arrancamos?</p>
+      <div class="escena bienvenida-escena">
+        <img src="/img/roomie.png" alt="Roomie, en su escritorio con auriculares" width="560" height="323">
+      </div>
+      <p class="bienvenida-lema">Tu compañero data engineer para las reuniones.</p>
+      <button type="button" class="boton primario grande" id="iniciar">Iniciar Roomie</button>
+      <p class="bienvenida-estado" id="bienvenida-estado" role="status">Conectando con Roomie…</p>
+    </div>
+  </section>
+
+  <div class="ventana principal" id="ventana" hidden>
     <header class="titulo">
       <h1 id="titulo">Roomie - sin proyecto</h1>
       <div class="botones-ventana" aria-hidden="true">

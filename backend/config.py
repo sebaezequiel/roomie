@@ -79,8 +79,8 @@ def cargar(raiz: Path = RAIZ) -> Config:
         raise ConfigInvalida("ROOMIE_LLM tiene que ser 'experiential' o 'simulado'.")
     cfg = Config(
         experiential_api_key=valor("EXPERIENTIAL_API_KEY"),
-        experiential_model=valor("EXPERIENTIAL_MODEL", "gpt-6-luna"),
-        experiential_model_respaldo=valor("EXPERIENTIAL_MODEL_RESPALDO", "deepseek-v4.1-flash:free"),
+        experiential_model=valor("EXPERIENTIAL_MODEL", "gpt-6-luna:free"),
+        experiential_model_respaldo=valor("EXPERIENTIAL_MODEL_RESPALDO"),
         whisper_model=valor("ROOMIE_WHISPER_MODEL", "small"),
         idioma=valor("ROOMIE_IDIOMA", "es").lower(),
         llm=llm,

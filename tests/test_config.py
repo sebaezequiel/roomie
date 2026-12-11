@@ -26,7 +26,8 @@ def test_cargar_lee_el_env(tmp_path, monkeypatch):
         "EXPERIENTIAL_API_KEY=abc\nROOMIE_INTERVALO_VALOR=2\nROOMIE_INTERVALO_UNIDAD=m\n", encoding="utf-8")
     cfg = config.cargar(tmp_path)
     assert cfg.experiential_api_key == "abc"
-    assert (cfg.experiential_model, cfg.llm) == ("gpt-6-luna", "experiential")
+    assert (cfg.experiential_model, cfg.llm) == ("gpt-6-luna:free", "experiential")
+    assert cfg.experiential_model_respaldo == ""   # sin respaldo salvo que se pida
     assert (cfg.whisper_model, cfg.idioma) == ("small", "es")
     assert cfg.intervalo_segundos == 120
     assert cfg.carpeta_proyectos == tmp_path / "projects"

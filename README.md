@@ -14,7 +14,7 @@ roomie/
 │   ├── api.py          # API FastAPI + eventos en vivo (Server-Sent Events)
 │   ├── sala.py         # la reunión compartida: cola de fragmentos, estado, bus de eventos
 │   ├── cerebro.py      # la persona de Roomie, tipos de reunión, pedidos al modelo
-│   ├── llm.py          # Experiential Labs (GPT-6 Luna, con DeepSeek de respaldo) y un modo simulado
+│   ├── llm.py          # Experiential Labs (GPT-6 Luna) y un modo simulado
 │   ├── transcripcion.py # voz a texto en la PC (faster-whisper)
 │   ├── proyectos.py    # la memoria en disco (projects/)
 │   ├── seguridad.py    # clave, sesiones y freno a intentos
@@ -150,8 +150,8 @@ Roomie usa el puerto HTTPS **10000** de Tailscale para no pisar otros servicios 
 | Variable | Para qué | Por defecto |
 |---|---|---|
 | `EXPERIENTIAL_API_KEY` | Clave de Experiential Labs | (obligatoria) |
-| `EXPERIENTIAL_MODEL` | Modelo principal | `gpt-6-luna` |
-| `EXPERIENTIAL_MODEL_RESPALDO` | Se usa si el principal no está disponible (cupo, red, servidor). Vacío: sin respaldo | `deepseek-v4.1-flash:free` |
+| `EXPERIENTIAL_MODEL` | Modelo principal | `gpt-6-luna:free` |
+| `EXPERIENTIAL_MODEL_RESPALDO` | Se usa si el principal no está disponible (cupo, red, servidor). Vacío: sin respaldo | (vacío) |
 | `ROOMIE_WHISPER_MODEL` | Modelo de voz local: `tiny`, `base`, `small`, `medium`… (más grande = más preciso y más lento) | `small` |
 | `ROOMIE_IDIOMA` | Idioma de las reuniones (`es`, `en`…) o `auto` | `es` |
 | `ROOMIE_INTERVALO_VALOR` | Cada cuánto analiza: el número… | `60` |

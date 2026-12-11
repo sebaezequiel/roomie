@@ -93,6 +93,83 @@ function reloj(segundos) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- Movimiento ----------
+// Las ventanas y los botones entran y salen deslizándose: toman un poco de impulso hacia
+// atrás, salen disparados (inclinándose por la velocidad) y llegan con un pequeño rebote.
+
+const quieto = matchMedia("(prefers-reduced-motion: reduce)");
+const REBOTE = "cubic-bezier(.2,1.4,.4,1)";
+
+function mover(nodo, cuadros, { duracion = 380, demora = 0, curva = "linear", relleno = "both", pseudo } = {}) {
+  if (quieto.matches || !nodo || typeof nodo.animate !== "function") return null;
+  const opciones = { duration: duracion, delay: demora, easing: curva, fill: relleno };
+  if (pseudo) opciones.pseudoElement = pseudo;
+  try { return nodo.animate(cuadros, opciones); } catch { return null; }
+}
+
+const terminada = (a) => (a ? a.finished.then(() => true, () => false) : Promise.resolve(true));
+const soltarAnimaciones = (nodo) => nodo.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+
+const LADOS = { izquierda: ["X", -1], derecha: ["X", 1], arriba: ["Y", -1], abajo: ["Y", 1] };
+
+function inclinacion(eje, grados) {
+  return eje === "X" ? ` skewX(${grados}deg)` : ` rotate(${grados * 0.3}deg)`;
+}
+
+// Sale hacia `lado`.
+function cuadrosSalida(lado) {
+  const [eje, s] = LADOS[lado];
+  const lejos = eje === "X" ? `${130 * s}vw` : `${130 * s}vh`;
+  return [
+    { transform: "none", easing: "cubic-bezier(.3,0,.5,1)" },
+    { transform: `translate${eje}(${-22 * s}px)${inclinacion(eje, 3 * s)}`, offset: 0.25, easing: "cubic-bezier(.7,0,1,.5)" },
+    { transform: `translate${eje}(${lejos})${inclinacion(eje, -14 * s)}` },
+  ];
+}
+
+// Entra desde `lado`.
+function cuadrosEntrada(lado) {
+  const [eje, s] = LADOS[lado];
+  const lejos = eje === "X" ? `${130 * s}vw` : `${130 * s}vh`;
+  return [
+    { transform: `translate${eje}(${lejos})${inclinacion(eje, 14 * s)}`, easing: "cubic-bezier(.15,.7,.35,1)" },
+    { transform: `translate${eje}(${-18 * s}px)${inclinacion(eje, -3 * s)}`, offset: 0.7, easing: "cubic-bezier(.4,0,.4,1)" },
+    { transform: "none" },
+  ];
+}
+
+// Los diálogos caen desde arriba y se van por abajo. close() queda animado para todo el código.
+const cerrarNativo = HTMLDialogElement.prototype.close;
+
+function abrirVentana(d) {
+  if (d._saliendo) { d._saliendo = false; soltarAnimaciones(d); }
+  else if (d.open) return;
+  if (!d.open) d.showModal();
+  mover(d, cuadrosEntrada("arriba"), { duracion: 420, relleno: "backwards" });
+  mover(d, [{ opacity: 0 }, { opacity: 1 }], { duracion: 220, pseudo: "::backdrop", relleno: "backwards" });
+  d.querySelectorAll(".acciones > *").forEach((b, i) => mover(b,
+    [{ transform: "translateY(28px)", opacity: 0 }, { transform: "none", opacity: 1 }],
+    { duracion: 260, demora: 280 + i * 70, curva: REBOTE, relleno: "backwards" }));
+}
+
+function cerrarVentana(d) {
+  if (!d.open || d._saliendo) return;
+  const salida = mover(d, cuadrosSalida("abajo"), { duracion: 320, relleno: "forwards" });
+  if (!salida) { cerrarNativo.call(d); return; }
+  mover(d, [{ opacity: 1 }, { opacity: 0 }], { duracion: 320, pseudo: "::backdrop", relleno: "forwards" });
+  d._saliendo = true;
+  salida.finished.then(() => {
+    if (!d._saliendo) return;   // se volvió a abrir mientras salía
+    d._saliendo = false;
+    cerrarNativo.call(d);
+    soltarAnimaciones(d);
+  }, () => {});
+}
+
+for (const d of document.querySelectorAll("dialog")) d.close = () => cerrarVentana(d);
+
 const reunion = () => app.sala && app.sala.reunion;
 const enCurso = () => Boolean(reunion() && reunion().estado === "activa");
 const capturandoAca = () => Boolean(app.captura && app.captura.activa);
@@ -117,7 +194,7 @@ function mostrarLogin() {
   $("login-texto").textContent = app.sesion && !app.sesion.configurada
     ? "Todavía no se creó la clave. En la PC, ejecutá deploy\\windows\\1-crear-clave.ps1."
     : "Ingresá la clave de Roomie.";
-  if (!dlg.open) dlg.showModal();
+  abrirVentana(dlg);
   $("clave").focus();
 }
 
@@ -167,7 +244,6 @@ function limpiarBurbujas() {
   app.vistas.clear();
 }
 
-let inicioMostrado = false;
 function aplicarInicio(s) {
   limpiarBurbujas();
   app.archivo = s.reunion ? s.reunion.archivo : null;
@@ -175,13 +251,7 @@ function aplicarInicio(s) {
   aplicarEstado(s);
   const lista = $("burbujas");
   lista.scrollTop = lista.scrollHeight;
-  if (!inicioMostrado) {
-    inicioMostrado = true;
-    const enMarcha = s.reunion && s.reunion.estado !== "cerrada";
-    if (puedeCapturar() && !enMarcha && !dialogo.open) {
-      pantallaInicio().catch((error) => avisar(error.message, "error"));
-    }
-  }
+  avisarListo();
 }
 
 async function refrescar() {
@@ -242,6 +312,7 @@ function pintarIndicador() {
   }
   ind.dataset.modo = modo;
   texto.textContent = leyenda;
+  pintarBienvenida();
 
   // Barra inferior: cuánto falta para el próximo análisis.
   const barra = $("barra");
@@ -404,12 +475,20 @@ document.querySelectorAll("[data-accion]").forEach((b) => {
 const dialogo = $("dialogo");
 $("dialogo-cerrar").addEventListener("click", () => dialogo.close());
 dialogo.addEventListener("click", (e) => { if (e.target === dialogo) dialogo.close(); });
+dialogo.addEventListener("cancel", (e) => { e.preventDefault(); dialogo.close(); });
 
 function abrirDialogo(titulo, ...contenido) {
   dialogo.classList.remove("ancho");
   $("dialogo-titulo").textContent = titulo;
-  $("dialogo-cuerpo").replaceChildren(...contenido.flat(Infinity).filter(Boolean));
-  if (!dialogo.open) dialogo.showModal();
+  const cuerpo = $("dialogo-cuerpo");
+  cuerpo.replaceChildren(...contenido.flat(Infinity).filter(Boolean));
+  if (dialogo.open && !dialogo._saliendo) {
+    // Ya estaba abierto: el contenido nuevo entra deslizándose desde la derecha.
+    mover(cuerpo, [{ transform: "translateX(60px)", opacity: 0 }, { transform: "none", opacity: 1 }],
+      { duracion: 240, curva: REBOTE, relleno: "backwards" });
+  } else {
+    abrirVentana(dialogo);
+  }
 }
 
 function acciones(...botones) { return el("div", { class: "acciones" }, botones); }
@@ -802,6 +881,57 @@ $("form-pregunta").addEventListener("submit", async (e) => {
     $("enviar-pregunta").disabled = !reunion();
   }
 });
+
+// ---------- Bienvenida ----------
+// Al abrir Roomie siempre se espera acá, sin entrar a ninguna reunión, hasta tocar «Iniciar Roomie».
+
+let avisarListo;
+const listo = new Promise((r) => { avisarListo = r; });
+
+function pintarBienvenida() {
+  const estado = $("bienvenida-estado");
+  const r = reunion();
+  if (!app.conectado) estado.textContent = "Conectando con Roomie…";
+  else if (r && r.estado !== "cerrada") estado.textContent = `Hay una reunión en curso en «${r.proyecto}».`;
+  else estado.textContent = "Listo para una nueva reunión.";
+}
+
+$("iniciar").addEventListener("click", async () => {
+  const boton = $("iniciar");
+  if (boton.disabled) return;
+  boton.disabled = true;
+  await listo;
+  const bienvenida = $("bienvenida");
+  const principal = $("ventana");
+
+  // El botón se cae, la mascota pega un salto y la ventana sale disparada a la izquierda.
+  mover(boton, [
+    { transform: "none" },
+    { transform: "translateY(-10px)", offset: 0.3 },
+    { transform: "translateY(160px) rotate(8deg)", opacity: 0 },
+  ], { duracion: 300, curva: "cubic-bezier(.5,0,.9,.5)", relleno: "forwards" });
+  mover(bienvenida.querySelector(".bienvenida-escena"), [
+    { transform: "none" }, { transform: "translateY(-26px)" }, { transform: "none" },
+  ], { duracion: 260, curva: "ease-out" });
+  const salida = mover(bienvenida, cuadrosSalida("izquierda"), { duracion: 440, demora: 160, relleno: "forwards" });
+
+  // La sala entra desde la derecha mientras la bienvenida termina de irse.
+  if (salida) await esperar(160 + 440 * 0.55);
+  principal.hidden = false;
+  const entrada = mover(principal, cuadrosEntrada("derecha"), { duracion: 480, relleno: "backwards" });
+  mover($("mascota"), [{ transform: "translateY(130%)" }, { transform: "none" }],
+    { duracion: 380, demora: 400, curva: REBOTE, relleno: "backwards" });
+
+  await terminada(salida);
+  bienvenida.hidden = true;
+  soltarAnimaciones(bienvenida);
+  await terminada(entrada);
+
+  const r = reunion();
+  if (!(r && r.estado !== "cerrada")) pantallaInicio().catch((error) => avisar(error.message, "error"));
+});
+
+$("iniciar").focus();
 
 // ---------- Ciclo de vida ----------
 

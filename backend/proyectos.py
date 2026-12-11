@@ -9,6 +9,7 @@
         notes/             notas libres que quieras agregar a mano
 
 Todo es texto plano: se puede leer y editar a mano, y Roomie lo vuelve a leer en cada reunión.
+Los archivos se escriben en el idioma de la sala (español o inglés) y se leen en cualquiera de los dos.
 """
 
 import os
@@ -19,6 +20,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+from backend.idiomas import POR_DEFECTO, Traducible, tipo_para_el_modelo
 
 SUBCARPETAS = ("architecture", "meeting_notes", "judgement", "transcripts", "notes")
 NOMBRE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
@@ -32,7 +35,26 @@ TIPOS = {  # tipo interno -> etiqueta en el archivo
     "usuario": "VOS",
     "respuesta": "RESPUESTA",
 }
-ETIQUETAS = {v: k for k, v in TIPOS.items()}
+TIPOS_EN = {
+    "pregunta": "QUESTION",
+    "dato": "FACT",
+    "conclusion": "CONCLUSION",
+    "alerta": "ALERT",
+    "usuario": "YOU",
+    "respuesta": "ANSWER",
+}
+ETIQUETAS = {v: k for tipos in (TIPOS, TIPOS_EN) for k, v in tipos.items()}
+# Lo que se escribe en las notas de cada reunión, por idioma.
+ROTULOS = {
+    "es": {"titulo": "Roomie - notas de reunión", "proyecto": "Proyecto", "etapa": "Etapa",
+           "tipo": "Tipo", "inicio": "Inicio", "fin": "Fin", "resumen": "Resumen",
+           "pendientes": "Preguntas abiertas", "etiquetas": TIPOS},
+    "en": {"titulo": "Roomie - meeting notes", "proyecto": "Project", "etapa": "Stage",
+           "tipo": "Type", "inicio": "Start", "fin": "End", "resumen": "Summary",
+           "pendientes": "Open questions", "etiquetas": TIPOS_EN},
+}
+SECCIONES_RESUMEN = ("== Resumen", "== Summary")
+SECCIONES_PENDIENTES = ("== Preguntas abiertas", "== Open questions")
 EXTENSIONES_TEXTO = {".txt", ".md", ".csv", ".json", ".yaml", ".yml", ".sql"}
 ARQUITECTURA = "architecture.txt"
 CRITERIO_INICIAL = """Criterio de Roomie para este proyecto.
@@ -60,9 +82,49 @@ Completalo a mano si ya lo conocés; Roomie lo lee en cada reunión y lo reescri
 ## Flujo
 (de dónde a dónde van los datos)
 """
+CRITERIO_INICIAL_EN = """Roomie's judgement for this project.
+
+Roomie rewrites this file when each meeting closes (the previous version is kept in
+judgement/historial/). You can add instructions by hand: Roomie keeps them.
+"""
+ARQUITECTURA_INICIAL_EN = """Project architecture: framework and stack.
+
+Fill it in by hand if you already know it; Roomie reads it in every meeting and rewrites it when
+the meeting closes (the previous version is kept in architecture/historial/), keeping what you add.
+
+## Framework
+(approach or pattern: medallion, lakehouse, ELT, lambda...)
+
+## Stack
+- Sources:
+- Ingestion:
+- Processing:
+- Storage:
+- Orchestration:
+- Consumption:
+- Governance:
+
+## Flow
+(where the data goes from and to)
+"""
+PLANTILLAS = {
+    "es": (CRITERIO_INICIAL, ARQUITECTURA_INICIAL),
+    "en": (CRITERIO_INICIAL_EN, ARQUITECTURA_INICIAL_EN),
+}
+# Títulos del contexto que se le pasa al modelo.
+CONTEXTO = {
+    "es": {"criterio": "CRITERIO ACUMULADO (judgement.txt)", "arquitectura": "ARQUITECTURA CONOCIDA",
+           "notas": "NOTAS DEL PROYECTO", "reuniones": "REUNIONES ANTERIORES (la más reciente primero)",
+           "nada": "(nada todavía)", "recortado": "[...recortado...]", "abierta": "Abierta",
+           "etapa": "etapa"},
+    "en": {"criterio": "ACCUMULATED JUDGEMENT (judgement.txt)", "arquitectura": "KNOWN ARCHITECTURE",
+           "notas": "PROJECT NOTES", "reuniones": "PREVIOUS MEETINGS (most recent first)",
+           "nada": "(nothing yet)", "recortado": "[...truncated...]", "abierta": "Open",
+           "etapa": "stage"},
+}
 
 
-class ProyectoInvalido(ValueError):
+class ProyectoInvalido(Traducible, ValueError):
     """Nombre de proyecto o archivo que no se acepta."""
 
 
@@ -84,7 +146,7 @@ def a_nombre(texto: str) -> str:
     plano = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
     nombre = re.sub(r"[^a-z0-9]+", "_", plano.lower()).strip("_-")[:40].rstrip("_-")
     if not NOMBRE.fullmatch(nombre):
-        raise ProyectoInvalido("El nombre del proyecto tiene que tener letras o números.")
+        raise ProyectoInvalido("nombre_invalido")
     return nombre
 
 
@@ -131,24 +193,25 @@ class Proyectos:
     def carpeta(self, nombre: str) -> Path:
         carpeta = self.raiz / nombre
         if not NOMBRE.fullmatch(nombre) or not carpeta.is_dir():
-            raise ProyectoInvalido("Proyecto no encontrado.")
+            raise ProyectoInvalido("proyecto_no_encontrado")
         return carpeta
 
-    def crear(self, texto: str) -> str:
+    def crear(self, texto: str, idioma: str = POR_DEFECTO) -> str:
         nombre = a_nombre(texto)
         carpeta = self.raiz / nombre
         for sub in SUBCARPETAS:
             (carpeta / sub).mkdir(parents=True, exist_ok=True)
-        for ruta, inicial in ((carpeta / "judgement" / "judgement.txt", CRITERIO_INICIAL),
-                              (carpeta / "architecture" / ARQUITECTURA, ARQUITECTURA_INICIAL)):
+        criterio, arquitectura = PLANTILLAS.get(idioma, PLANTILLAS[POR_DEFECTO])
+        for ruta, inicial in ((carpeta / "judgement" / "judgement.txt", criterio),
+                              (carpeta / "architecture" / ARQUITECTURA, arquitectura)):
             if not ruta.exists():
                 escribir_atomico(ruta, inicial)
         return nombre
 
-    def asegurar(self, nombre: str) -> Path:
+    def asegurar(self, nombre: str, idioma: str = POR_DEFECTO) -> Path:
         """Completa las subcarpetas de un proyecto creado a mano."""
         carpeta = self.carpeta(nombre)
-        self.crear(nombre)
+        self.crear(nombre, idioma)
         return carpeta
 
     # ---------- Reuniones ----------
@@ -166,29 +229,33 @@ class Proyectos:
                 encontrados.append(((int(anio), int(mes), int(dia), int(n or 1)), ruta.name))
         return [archivo for _, archivo in sorted(encontrados)]
 
-    def nueva_reunion(self, nombre: str, ahora: datetime, tipo: str = "", etapa: str = "") -> str:
-        carpeta = self.asegurar(nombre) / "meeting_notes"
+    def nueva_reunion(self, nombre: str, ahora: datetime, tipo: str = "", etapa: str = "",
+                      idioma: str = POR_DEFECTO) -> str:
+        r = ROTULOS.get(idioma, ROTULOS[POR_DEFECTO])
+        carpeta = self.asegurar(nombre, idioma) / "meeting_notes"
         base = f"meeting_{ahora:%d-%m-%Y}"
         archivo, n = f"{base}.txt", 1
         while (carpeta / archivo).exists():
             n += 1
             archivo = f"{base}_{n}.txt"
-        encabezado = (f"Roomie - notas de reunión\nProyecto: {nombre}\n"
-                      + (f"Etapa: {una_linea(etapa)}\n" if etapa.strip() else "")
-                      + (f"Tipo: {una_linea(tipo)}\n" if tipo.strip() else "")
-                      + f"Inicio: {ahora:%d-%m-%Y %H:%M}\n\n")
+        encabezado = (f"{r['titulo']}\n{r['proyecto']}: {nombre}\n"
+                      + (f"{r['etapa']}: {una_linea(etapa)}\n" if etapa.strip() else "")
+                      + (f"{r['tipo']}: {una_linea(tipo)}\n" if tipo.strip() else "")
+                      + f"{r['inicio']}: {ahora:%d-%m-%Y %H:%M}\n\n")
         escribir_atomico(carpeta / archivo, encabezado)
         return archivo
 
     def _archivo_reunion(self, nombre: str, archivo: str, sub: str = "meeting_notes") -> Path:
         if not REUNION.fullmatch(archivo):
-            raise ProyectoInvalido("Reunión no encontrada.")
+            raise ProyectoInvalido("reunion_no_encontrada")
         return self.carpeta(nombre) / sub / archivo
 
-    def anotar(self, nombre: str, archivo: str, tipo: str, texto: str, hora: str) -> None:
+    def anotar(self, nombre: str, archivo: str, tipo: str, texto: str, hora: str,
+               idioma: str = POR_DEFECTO) -> None:
         ruta = self._archivo_reunion(nombre, archivo)
+        etiquetas = ROTULOS.get(idioma, ROTULOS[POR_DEFECTO])["etiquetas"]
         with ruta.open("a", encoding="utf-8") as f:
-            f.write(f"[{hora}] {TIPOS[tipo]}: {una_linea(texto)}\n")
+            f.write(f"[{hora}] {etiquetas[tipo]}: {una_linea(texto)}\n")
 
     def transcribir(self, nombre: str, archivo: str, hora: str, texto: str) -> None:
         if not texto.strip():
@@ -202,30 +269,34 @@ class Proyectos:
         return _texto(self._archivo_reunion(nombre, archivo, "transcripts"))
 
     def cerrar_reunion(self, nombre: str, archivo: str, resumen: list[str],
-                       pendientes: list[str], hora: str) -> None:
+                       pendientes: list[str], hora: str, idioma: str = POR_DEFECTO) -> None:
         ruta = self._archivo_reunion(nombre, archivo)
-        partes = [f"\nFin: {hora}\n", "\n== Resumen ==\n"]
+        r = ROTULOS.get(idioma, ROTULOS[POR_DEFECTO])
+        partes = [f"\n{r['fin']}: {hora}\n", f"\n== {r['resumen']} ==\n"]
         partes += [f"- {una_linea(x)}\n" for x in resumen if una_linea(x)]
         if pendientes:
-            partes.append("\n== Preguntas abiertas ==\n")
+            partes.append(f"\n== {r['pendientes']} ==\n")
             partes += [f"- {una_linea(x)}\n" for x in pendientes if una_linea(x)]
         with ruta.open("a", encoding="utf-8") as f:
             f.writelines(partes)
 
     def _encabezado(self, nombre: str, archivo: str) -> dict:
-        """Los datos del principio del archivo de notas (Proyecto, Etapa, Tipo, Inicio)."""
+        """Los datos del principio del archivo de notas (Proyecto, Etapa, Tipo, Inicio), en
+        cualquiera de los dos idiomas. Devuelve las claves en español."""
+        sinonimos = {r[k]: ROTULOS["es"][k] for r in ROTULOS.values()
+                     for k in ("proyecto", "etapa", "tipo", "inicio")}
         datos = {}
         for linea in _texto(self._archivo_reunion(nombre, archivo)).splitlines()[1:8]:
             clave, separador, valor = linea.partition(": ")
             if not separador:
                 break
-            datos[clave] = valor.strip()
+            datos[sinonimos.get(clave, clave)] = valor.strip()
         return datos
 
     def leer_reunion(self, nombre: str, archivo: str) -> dict:
         ruta = self._archivo_reunion(nombre, archivo)
         if not ruta.exists():
-            raise ProyectoInvalido("Reunión no encontrada.")
+            raise ProyectoInvalido("reunion_no_encontrada")
         encabezado = self._encabezado(nombre, archivo)
         burbujas, resumen, pendientes, destino = [], [], [], None
         for linea in _texto(ruta).splitlines():
@@ -233,9 +304,9 @@ class Proyectos:
             if m and m.group(2) in ETIQUETAS:
                 burbujas.append({"hora": m.group(1), "tipo": ETIQUETAS[m.group(2)],
                                  "texto": m.group(3)})
-            elif linea.startswith("== Resumen"):
+            elif linea.startswith(SECCIONES_RESUMEN):
                 destino = resumen
-            elif linea.startswith("== Preguntas abiertas"):
+            elif linea.startswith(SECCIONES_PENDIENTES):
                 destino = pendientes
             elif destino is not None and linea.startswith("- "):
                 destino.append(linea[2:].strip())
@@ -271,9 +342,10 @@ class Proyectos:
 
     def arquitectura_en_texto(self, nombre: str) -> str:
         partes = []
+        plantillas = {arquitectura.strip() for _, arquitectura in PLANTILLAS.values()}
         for archivo in self.archivos_de_arquitectura(nombre):
             texto = _texto(self.carpeta(nombre) / "architecture" / archivo).strip()
-            if texto and texto != ARQUITECTURA_INICIAL.strip():  # la plantilla vacía no aporta
+            if texto and texto not in plantillas:  # la plantilla vacía no aporta
                 partes.append(f"### {archivo}\n{texto}")
         return "\n\n".join(partes)
 
@@ -292,32 +364,35 @@ class Proyectos:
                 partes.append(f"### {ruta.relative_to(carpeta).as_posix()}\n{_texto(ruta).strip()}")
         return "\n\n".join(partes)
 
-    def contexto(self, nombre: str, excluir: str | None = None, maximo: int = 40_000) -> str:
+    def contexto(self, nombre: str, excluir: str | None = None, maximo: int = 40_000,
+                 idioma: str = POR_DEFECTO) -> str:
         """Lo que Roomie sabe del proyecto, de lo más importante a lo menos importante."""
+        c = CONTEXTO.get(idioma, CONTEXTO[POR_DEFECTO])
         bloques = [
-            ("CRITERIO ACUMULADO (judgement.txt)", self.criterio(nombre).strip(), 12_000),
-            ("ARQUITECTURA CONOCIDA", self.arquitectura_en_texto(nombre), 12_000),
-            ("NOTAS DEL PROYECTO", self.notas_libres(nombre), 8_000),
+            (c["criterio"], self.criterio(nombre).strip(), 12_000),
+            (c["arquitectura"], self.arquitectura_en_texto(nombre), 12_000),
+            (c["notas"], self.notas_libres(nombre), 8_000),
         ]
         anteriores = [a for a in self.reuniones(nombre) if a != excluir][-3:]
         resumenes = []
         for archivo in reversed(anteriores):
             r = self.leer_reunion(nombre, archivo)
-            lineas = r["resumen"] + [f"Abierta: {p}" for p in r["pendientes"]]
+            lineas = r["resumen"] + [f"{c['abierta']}: {p}" for p in r["pendientes"]]
             if not lineas:  # sin resumen: lo último que dijo Roomie
-                lineas = [f"{b['tipo']}: {b['texto']}" for b in r["burbujas"][-15:]]
-            detalle = ", ".join(x for x in (r["tipo"], r["etapa"] and f"etapa: {r['etapa']}") if x)
+                lineas = [f"{tipo_para_el_modelo(b['tipo'], idioma)}: {b['texto']}"
+                          for b in r["burbujas"][-15:]]
+            detalle = ", ".join(x for x in (r["tipo"], r["etapa"] and f"{c['etapa']}: {r['etapa']}") if x)
             titulo = f"{archivo} ({detalle})" if detalle else archivo
             resumenes.append(f"### {titulo}\n" + "\n".join(f"- {x}" for x in lineas))
-        bloques.append(("REUNIONES ANTERIORES (la más reciente primero)", "\n\n".join(resumenes), 10_000))
+        bloques.append((c["reuniones"], "\n\n".join(resumenes), 10_000))
 
         partes, total = [], 0
         for titulo, texto, tope in bloques:
-            texto = (texto or "").strip() or "(nada todavía)"
+            texto = (texto or "").strip() or c["nada"]
             if len(texto) > tope:
-                texto = texto[:tope] + "\n[...recortado...]"
+                texto = texto[:tope] + "\n" + c["recortado"]
             if total + len(texto) > maximo:
-                texto = texto[: max(0, maximo - total)] + "\n[...recortado...]"
+                texto = texto[: max(0, maximo - total)] + "\n" + c["recortado"]
             partes.append(f"## {titulo}\n{texto}")
             total += len(texto)
         return "\n\n".join(partes)

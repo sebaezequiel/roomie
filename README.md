@@ -1,83 +1,89 @@
 # Roomie
 
-Un compañero data engineer senior que te acompaña en las reuniones. Escucha la reunión (el audio, transcripto en tu PC) y te deja globos con **preguntas** para hacer, **datos** clave, **conclusiones** y **alertas**. Su foco son las decisiones (volúmenes, costos, dueños de los datos, riesgos, trade-offs), no el stack.
+**English** | [Español](README.es.md)
 
-Lo que aprende queda en una carpeta por proyecto: notas de cada reunión, su criterio acumulado y la arquitectura (framework y stack) en un archivo de texto. En la próxima reunión del mismo proyecto lo vuelve a leer.
+A senior data engineer teammate who joins you in meetings. Roomie listens to the meeting (the audio is transcribed on your PC) and leaves you bubbles with **questions** to ask, key **facts**, **conclusions** and **alerts**. Its focus is on decisions (volumes, costs, data owners, risks, trade-offs), not the stack.
 
-La PC y el celular muestran la misma reunión en vivo: no son sesiones distintas.
+What it learns is kept in one folder per project: notes from each meeting, its accumulated judgement, and the architecture (framework and stack) in a text file. In the next meeting of the same project, it reads all of it again.
 
-## Estructura
+The PC and the phone show the same meeting live: they are not separate sessions.
+
+Roomie works in English or Spanish: you choose on the welcome screen (see [Language](#language)).
+
+## Structure
 
 ```
 roomie/
 ├── backend/
-│   ├── api.py          # API FastAPI + eventos en vivo (Server-Sent Events)
-│   ├── sala.py         # la reunión compartida: cola de fragmentos, estado, bus de eventos
-│   ├── cerebro.py      # la persona de Roomie, tipos de reunión, pedidos al modelo
-│   ├── llm.py          # Experiential Labs (GPT-6 Luna) y un modo simulado
-│   ├── transcripcion.py # voz a texto en la PC (faster-whisper)
-│   ├── proyectos.py    # la memoria en disco (projects/)
-│   ├── seguridad.py    # clave, sesiones y freno a intentos
+│   ├── api.py          # FastAPI API + live events (Server-Sent Events)
+│   ├── sala.py         # the shared meeting room: fragment queue, state, event bus
+│   ├── cerebro.py      # Roomie's persona, meeting types, requests to the model
+│   ├── llm.py          # Experiential Labs (GPT-6 Luna) and a simulated mode
+│   ├── transcripcion.py # speech to text on the PC (faster-whisper)
+│   ├── proyectos.py    # the memory on disk (projects/)
+│   ├── seguridad.py    # password, sessions and attempt throttling
+│   ├── idiomas.py      # messages in Spanish and English, and the room's language
 │   └── config.py       # .env
-├── web/                # la pantalla (HTML, CSS y JS, sin dependencias)
-│   ├── app.js          # estado en vivo, globos, menús y pantalla de inicio
-│   ├── captura.js      # audio de la reunión + micrófono -> fragmentos WAV
-│   └── pcm-worklet.js  # mezcla y baja el audio a 16 kHz
+├── web/                # the screen (HTML, CSS and JS, no dependencies)
+│   ├── app.js          # live state, bubbles, menus and start screen
+│   ├── textos.js       # every on-screen text, in Spanish and English
+│   ├── captura.js      # meeting audio + microphone -> WAV fragments
+│   └── pcm-worklet.js  # mixes and downsamples the audio to 16 kHz
 ├── deploy/
-│   ├── windows/        # clave, publicación para el celular y arranque con Windows
-│   ├── linux/          # iniciar Roomie, clave y publicación para el celular
-│   └── macos/          # iniciar Roomie, clave y publicación para el celular
-├── projects/           # la memoria de Roomie (se crea al usarla; no se versiona)
-├── sketch/             # los bocetos originales
+│   ├── windows/        # password, phone publishing and start with Windows
+│   ├── linux/          # start Roomie, password and phone publishing
+│   └── macos/          # start Roomie, password and phone publishing
+├── projects/           # Roomie's memory (created when you use it; not versioned)
+├── sketch/             # the original sketches
 ├── tests/
-└── iniciar-roomie.bat  # iniciar Roomie en Windows
+└── iniciar-roomie.bat  # start Roomie on Windows
 ```
 
-El repositorio viene vacío de datos: no trae proyectos, notas, claves ni `.env`. Todo eso se crea en tu equipo al usar Roomie y queda fuera de git.
+The code is written in Spanish (names of files, functions and folders). The repository ships with no data: no projects, notes, passwords or `.env`. All of that is created on your machine as you use Roomie and stays out of git.
 
-## Instalación paso a paso
+## Step-by-step installation
 
-Los pasos 1 y 2 alcanzan para usar Roomie en tu computadora. El paso 3 es opcional: sirve para ver la misma reunión, en vivo, desde el celular.
+Steps 1 and 2 are enough to use Roomie on your computer. Step 3 is optional: it lets you follow the same meeting, live, from your phone.
 
-### Requisitos
+### Requirements
 
-- **Python 3.12** (en Linux y macOS sirve 3.10 o superior, aunque se recomienda 3.12). En Windows, instalalo desde [python.org](https://www.python.org/downloads/) con el *Python Launcher* (`py`), que viene marcado por defecto.
-- **Chrome o Edge de escritorio**, para capturar el audio de la reunión.
-- **Una API key de Experiential Labs**, el modelo que analiza la reunión. Sin clave podés probar la interfaz en [modo simulado](#modo-simulado).
-- **Git** (opcional): también podés bajar el repositorio como ZIP.
-- Unos 2 GB libres: el entorno de Python más el modelo de voz, que se descarga la primera vez.
+- **Python 3.12** (on Linux and macOS 3.10 or later works, although 3.12 is recommended). On Windows, install it from [python.org](https://www.python.org/downloads/) with the *Python Launcher* (`py`), which is checked by default.
+- **Desktop Chrome or Edge**, to capture the meeting's audio.
+- **An Experiential Labs API key**, the model that analyzes the meeting. Without a key you can try the interface in [simulated mode](#simulated-mode).
+- **Git** (optional): you can also download the repository as a ZIP.
+- About 2 GB free: the Python environment plus the speech model, which is downloaded the first time.
 
-### 1. Descargar Roomie
+### 1. Download Roomie
 
-Con Git:
+With Git:
 
 ```bash
 git clone https://github.com/sebaezequiel/roomie.git
 cd roomie
 ```
 
-Sin Git: en la página del repositorio, **Code › Download ZIP**, y descomprimilo donde quieras (por ejemplo, en `Documentos\roomie`). Usá una carpeta que no esté sincronizada con OneDrive, iCloud o Dropbox: Roomie escribe ahí la memoria de tus reuniones.
+Without Git: on the repository page, **Code › Download ZIP**, and unzip it wherever you like (for example, in `Documents\roomie`). Use a folder that isn't synced with OneDrive, iCloud or Dropbox: Roomie writes the memory of your meetings there.
 
-Para actualizar más adelante: `git pull` dentro de la carpeta (tus proyectos, tu `.env` y tu clave no se tocan).
+To update later: `git pull` inside the folder (your projects, your `.env` and your password are left untouched).
 
-### 2. Iniciar Roomie en tu computadora
+### 2. Start Roomie on your computer
 
-La primera vez el script crea el entorno virtual (`.venv`), instala las dependencias (unos minutos) y crea `roomie/.env` a partir de `.env.example`. Completá `EXPERIENTIAL_API_KEY` en ese archivo, guardalo y volvé a ejecutar el script: Roomie se abre en el navegador en `http://127.0.0.1:8020`.
+The first time, the script creates the virtual environment (`.venv`), installs the dependencies (a few minutes) and creates `roomie/.env` from `.env.example`. Fill in `EXPERIENTIAL_API_KEY` in that file, save it and run the script again: Roomie opens in the browser at `http://127.0.0.1:8020`.
 
-**Windows**: doble clic en `iniciar-roomie.bat` (o desde una terminal en la carpeta del repositorio):
+**Windows**: double-click `iniciar-roomie.bat` (or, from a terminal in the repository folder):
 
 ```powershell
 .\iniciar-roomie.bat
 ```
 
-La ventana negra es Roomie: dejala abierta mientras la uses. Si preferís que arranque sola, sin ventana, al iniciar sesión, ejecutá además:
+The black window is Roomie: leave it open while you use it. If you'd rather have it start on its own, without a window, when you sign in, also run:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\deploy\windows\3-arrancar-con-windows.ps1
 ```
 
-Roomie queda corriendo en segundo plano y los mensajes van a `_registro\roomie.log`. Volvé a ejecutarlo después de actualizar el código o el `.env` (reinicia Roomie); con `-Quitar` deja de arrancar sola.
+Roomie keeps running in the background and its messages go to `_registro\roomie.log`. Run it again after updating the code or the `.env` (it restarts Roomie); with `-Quitar` it stops starting on its own.
 
 **Linux**:
 
@@ -85,39 +91,39 @@ Roomie queda corriendo en segundo plano y los mensajes van a `_registro\roomie.l
 bash deploy/linux/iniciar-roomie.sh
 ```
 
-En Debian/Ubuntu, si falta el módulo de entornos virtuales: `sudo apt install python3-venv`.
+On Debian/Ubuntu, if the virtual environment module is missing: `sudo apt install python3-venv`.
 
-**macOS**: doble clic en `deploy/macos/iniciar-roomie.command` (se abre en Terminal), o:
+**macOS**: double-click `deploy/macos/iniciar-roomie.command` (it opens in Terminal), or:
 
 ```bash
 bash deploy/macos/iniciar-roomie.command
 ```
 
-Si macOS bloquea el doble clic por ser un archivo descargado, usá el comando de arriba, o clic derecho › Abrir.
+If macOS blocks the double-click because the file was downloaded, use the command above, or right-click › Open.
 
-En Linux y macOS, `Ctrl+C` en la terminal cierra Roomie.
+On Linux and macOS, `Ctrl+C` in the terminal closes Roomie.
 
-**Con esto Roomie ya funciona en tu computadora.** La primera reunión tarda un poco más en arrancar porque descarga el modelo de voz (ver abajo). Seguí con [Uso](#uso).
+**With this, Roomie already works on your computer.** The first meeting takes a little longer to start because it downloads the speech model (see below). Continue with [Usage](#usage).
 
-### 3. (Opcional) Versión móvil
+### 3. (Optional) Mobile version
 
-El celular muestra la misma reunión que la computadora, en vivo: los mismos globos, y desde ahí podés preguntar, pausar o cerrar la reunión. La captura del audio se sigue haciendo siempre desde la computadora, así que Roomie tiene que estar abierta ahí.
+The phone shows the same meeting as the computer, live: the same bubbles, and from there you can ask questions, pause or close the meeting. Audio capture always happens on the computer, so Roomie has to be open there.
 
-Roomie nunca se expone a internet ni a tu red local: escucha solo en `127.0.0.1` y se publica en tu red privada de [Tailscale](https://tailscale.com), con HTTPS y una clave propia. Solo los dispositivos de tu cuenta de Tailscale pueden llegar a la dirección.
+Roomie is never exposed to the internet or to your local network: it only listens on `127.0.0.1` and is published on your private [Tailscale](https://tailscale.com) network, with HTTPS and its own password. Only the devices on your Tailscale account can reach the address.
 
-**Prerrequisito: una cuenta de Tailscale** (el plan personal es gratuito).
+**Prerequisite: a Tailscale account** (the personal plan is free).
 
-1. Creá la cuenta en [login.tailscale.com](https://login.tailscale.com/start) (podés entrar con Google, Microsoft, GitHub o Apple).
-2. Instalá Tailscale en la computadora donde corre Roomie e iniciá sesión con esa cuenta:
-   - Windows: [tailscale.com/download/windows](https://tailscale.com/download/windows) o `winget install tailscale.tailscale`.
+1. Create the account at [login.tailscale.com](https://login.tailscale.com/start) (you can sign in with Google, Microsoft, GitHub or Apple).
+2. Install Tailscale on the computer where Roomie runs and sign in with that account:
+   - Windows: [tailscale.com/download/windows](https://tailscale.com/download/windows) or `winget install tailscale.tailscale`.
    - macOS: [tailscale.com/download/mac](https://tailscale.com/download/mac).
-   - Linux: `curl -fsSL https://tailscale.com/install.sh | sh` y después `sudo tailscale up`.
-3. Instalá la app de Tailscale en el celular (Play Store o App Store) e iniciá sesión con **la misma cuenta**. Los dos tienen que aparecer en [la consola de Tailscale](https://login.tailscale.com/admin/machines).
-4. En la consola, en [DNS](https://login.tailscale.com/admin/dns), verificá que **MagicDNS** esté activado y activá **HTTPS Certificates**. Sin esto, la publicación falla.
+   - Linux: `curl -fsSL https://tailscale.com/install.sh | sh` and then `sudo tailscale up`.
+3. Install the Tailscale app on your phone (Play Store or App Store) and sign in with **the same account**. Both must appear in [the Tailscale console](https://login.tailscale.com/admin/machines).
+4. In the console, under [DNS](https://login.tailscale.com/admin/dns), check that **MagicDNS** is on and turn on **HTTPS Certificates**. Without this, publishing fails.
 
-**Publicar Roomie** (con Roomie abierta en la computadora). El primer script pide la clave para entrar desde el celular; el segundo publica Roomie e imprime su dirección, del estilo `https://tu-pc.tu-red.ts.net:10000`.
+**Publish Roomie** (with Roomie open on the computer). The first script asks for the password to sign in from the phone; the second publishes Roomie and prints its address, something like `https://your-pc.your-network.ts.net:10000`. The scripts' messages are in Spanish.
 
-Windows (PowerShell, en la carpeta del repositorio):
+Windows (PowerShell, in the repository folder):
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
@@ -125,9 +131,9 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\deploy\windows\2-publicar-celular.ps1
 ```
 
-Si Tailscale responde *access denied*, abrí PowerShell como administrador.
+If Tailscale answers *access denied*, open PowerShell as administrator.
 
-Linux (`tailscale serve` puede pedir `sudo`; el script lo reintenta solo):
+Linux (`tailscale serve` may need `sudo`; the script retries on its own):
 
 ```bash
 bash deploy/linux/1-crear-clave.sh
@@ -141,98 +147,112 @@ bash deploy/macos/1-crear-clave.sh
 bash deploy/macos/2-publicar-celular.sh
 ```
 
-**En el celular**, con Tailscale conectado, abrí esa dirección en el navegador e ingresá la clave. Desde el menú del navegador, *Agregar a pantalla principal* la deja como una app. La publicación se mantiene aunque reinicies la computadora; para quitarla: `tailscale serve --https=10000 off`. Para cambiar la clave, volvé a ejecutar el script de la clave (cierra todas las sesiones abiertas).
+**On the phone**, with Tailscale connected, open that address in the browser and enter the password. From the browser menu, *Add to home screen* keeps it as an app. Publishing survives restarting the computer; to remove it: `tailscale serve --https=10000 off`. To change the password, run the password script again (it closes every open session).
 
-Roomie usa el puerto HTTPS **10000** de Tailscale para no pisar otros servicios que ya tengas publicados.
+Roomie uses Tailscale's HTTPS port **10000** so as not to clash with other services you may already have published.
 
-### Configuración (`.env`)
+### Configuration (`.env`)
 
-| Variable | Para qué | Por defecto |
+| Variable | What for | Default |
 |---|---|---|
-| `EXPERIENTIAL_API_KEY` | Clave de Experiential Labs | (obligatoria) |
-| `EXPERIENTIAL_MODEL` | Modelo principal | `gpt-6-luna:free` |
-| `EXPERIENTIAL_MODEL_RESPALDO` | Se usa si el principal no está disponible (cupo, red, servidor). Vacío: sin respaldo | (vacío) |
-| `ROOMIE_WHISPER_MODEL` | Modelo de voz local: `tiny`, `base`, `small`, `medium`… (más grande = más preciso y más lento) | `small` |
-| `ROOMIE_IDIOMA` | Idioma de las reuniones (`es`, `en`…) o `auto` | `es` |
-| `ROOMIE_INTERVALO_VALOR` | Cada cuánto analiza: el número… | `60` |
-| `ROOMIE_INTERVALO_UNIDAD` | …y la unidad: `s` (segundos) o `m` (minutos) | `s` |
-| `ROOMIE_LLM` | `simulado` muestra globos de ejemplo sin llamar al modelo | `experiential` |
-| `ROOMIE_PROYECTOS` | Carpeta de la memoria | `projects` |
+| `EXPERIENTIAL_API_KEY` | Experiential Labs key | (required) |
+| `EXPERIENTIAL_MODEL` | Main model | `gpt-6-luna:free` |
+| `EXPERIENTIAL_MODEL_RESPALDO` | Used if the main model is unavailable (quota, network, server). Empty: no fallback | (empty) |
+| `ROOMIE_WHISPER_MODEL` | Local speech model: `tiny`, `base`, `small`, `medium`… (bigger = more accurate and slower) | `small` |
+| `ROOMIE_IDIOMA` | Speech language. Empty: the one chosen in Roomie. To pin another: `es`, `en`, `pt`… or `auto` | (empty) |
+| `ROOMIE_INTERVALO_VALOR` | How often it analyzes: the number… | `60` |
+| `ROOMIE_INTERVALO_UNIDAD` | …and the unit: `s` (seconds) or `m` (minutes) | `s` |
+| `ROOMIE_LLM` | `simulado` shows sample bubbles without calling the model | `experiential` |
+| `ROOMIE_PROYECTOS` | Memory folder | `projects` |
 
-El intervalo va de 15 s a 15 min. Por ejemplo, `2` + `m` analiza cada dos minutos. Cada análisis es una consulta al modelo (unas 60 por hora con 60 s); si no hubo voz, no se consulta. El plan gratuito de Experiential tiene un tope por minuto y por día: con el intervalo por defecto sobra, pero un intervalo muy corto puede agotarlo.
+The interval ranges from 15 s to 15 min. For example, `2` + `m` analyzes every two minutes. Each analysis is one request to the model (about 60 per hour at 60 s); if there was no speech, no request is made. Experiential's free plan has a per-minute and per-day cap: the default interval leaves plenty of room, but a very short interval can exhaust it.
 
-**El audio se transcribe en tu PC.** Los modelos de Experiential no escuchan audio, así que Roomie lo pasa a texto con faster-whisper y al modelo solo le manda el texto. La primera vez descarga el modelo de voz (`small`: unos 500 MB) y puede tardar unos minutos; después funciona sin internet. La transcripción no distingue quién habla.
+**The audio is transcribed on your PC.** Experiential's models don't listen to audio, so Roomie turns it into text with faster-whisper and only sends the text to the model. The first time it downloads the speech model (`small`: about 500 MB) and it may take a few minutes; after that it works offline. The transcription doesn't tell who is speaking.
 
-**Roomie trabaja solo con audio.** No mira la pantalla ni lee imágenes o diagramas: así cada consulta es solo texto y gasta mucho menos cupo de la API. La pantalla se comparte únicamente porque es la forma en que el navegador entrega el audio del sistema; la imagen no se lee ni se envía. Si en la reunión se muestra algo, Roomie trabaja con lo que se dice de eso.
+**Roomie works with audio only.** It doesn't look at the screen or read images or diagrams: that way every request is text only and uses much less API quota. The screen is shared only because that's how the browser delivers system audio; the image is never read or sent. If something is shown in the meeting, Roomie works with what is said about it.
 
-## Uso
+## Usage
 
-1. **Pantalla de inicio.** Al abrir Roomie en la PC te pide tres datos opcionales:
-   - **Proyecto**: si ya existe, Roomie avisa que lo reconoce y usa su memoria; si no, crea la carpeta. Vacío: usa `general`.
-   - **Etapa**:
-     - *Nuevo*: el proyecto arranca y somos parte desde el inicio. Roomie ayuda a sentar las bases.
-     - *En curso*: un proyecto que ya venimos trabajando con Roomie. Se apoya en su memoria, retoma las preguntas abiertas y detecta qué cambió. Solo se puede elegir si el proyecto ya existe, y en ese caso se sugiere solo.
-     - *Nos sumamos*: el proyecto ya empezó sin nosotros y puede estar en cualquier fase, casi al inicio o cerca del final. Roomie primero ubica en qué punto está (qué está decidido, construido o entregado, qué falta, plazos) y después el porqué de lo decidido.
-   - **Reunión**: primera reunión, assessment, arquitectura, seguimiento, costos y presupuesto, u «Otra» con texto libre.
+0. **Welcome.** When you open Roomie you get the welcome screen with the **Start Roomie** button and, below it, **Language** (*Spanish* or *English*). See [Language](#language).
+1. **Start screen.** On the PC, Roomie asks for three optional details:
+   - **Project**: if it already exists, Roomie says it recognizes it and uses its memory; if not, it creates the folder. Empty: uses `general`.
+   - **Stage**:
+     - *New*: the project is starting and we are part of it from the beginning. Roomie helps lay the foundations.
+     - *Ongoing*: a project we have already been working on with Roomie. It leans on its memory, picks up the open questions and detects what changed. It can only be chosen if the project already exists, and in that case it is suggested automatically.
+     - *Joining*: the project started without us and could be at any phase, almost at the start or close to the end. Roomie first figures out where it stands (what is decided, built or delivered, what's missing, deadlines) and then the reasons behind what was decided.
+   - **Meeting**: first meeting, assessment, architecture, follow-up, costs and budget, or "Other" with free text.
 
-   La etapa y el tipo cambian en qué se enfoca Roomie y quedan anotados al principio de las notas de la reunión.
-2. **Entrar a la sala.** Recién ahí el navegador pide qué compartir. Elegí **Toda la pantalla** y marcá **Compartir audio del sistema**: la pantalla se comparte solo para obtener el audio (así escucha a los demás, también en Teams o Zoom de escritorio). Si la reunión es en una pestaña (Meet, Teams web), podés compartir esa pestaña con su audio. El micrófono captura tu voz.
-3. **En la reunión.** Cada intervalo Roomie transcribe y analiza lo escuchado, y suma globos. La barra de abajo muestra cuánto falta para el próximo análisis. Podés escribirle preguntas («¿qué le pregunto sobre costos?»), pausar la escucha y retomarla.
-4. **Cerrar reunión** (menú Reunión). Roomie escribe el resumen y las preguntas abiertas, reescribe el criterio del proyecto y la arquitectura (`architecture.txt`).
+   The stage and the type change what Roomie focuses on, and are written at the top of the meeting notes.
+2. **Enter the room.** Only then does the browser ask what to share. Choose **Entire screen** and check **Share system audio**: the screen is shared only to get the audio (that's how it hears the others, also in desktop Teams or Zoom). If the meeting is in a tab (Meet, Teams web), you can share that tab with its audio. The microphone captures your voice.
+3. **During the meeting.** Every interval Roomie transcribes and analyzes what it heard, and adds bubbles. The bar at the bottom shows how long until the next analysis. You can type questions to it ("what should I ask about costs?"), pause listening and resume it.
+4. **Close meeting** (Meeting menu). Roomie writes the summary and the open questions, and rewrites the project's judgement and the architecture (`architecture.txt`).
 
-La pestaña de Roomie en la PC tiene que quedar abierta mientras dura la reunión (puede estar en segundo plano). Si dejás de compartir, la reunión sigue abierta y podés volver a compartir desde Reunión › Compartir audio.
+Roomie's tab on the PC has to stay open for the whole meeting (it can be in the background). If you stop sharing, the meeting stays open and you can share again from Meeting › Share audio.
 
-## La memoria (`projects/`)
+## Language
+
+On the welcome screen, **Language** switches all of Roomie between English and Spanish:
+
+- The interface: menus, windows, notices and errors.
+- What Roomie writes: bubbles, answers, summary, judgement and architecture (the model is spoken to in that language).
+- New files in `projects/`: the labels in the meeting notes (`QUESTION`, `== Summary ==`…) and the templates of a new project. Roomie reads notes in either language, so a project can have meetings in both.
+- The transcription: speech is transcribed in the chosen language, unless `ROOMIE_IDIOMA` pins another one in `.env`.
+
+There is a single language for the PC and the phone, and it is saved (`_seguridad/preferencias.json`) for next time. If it changes mid-meeting, new content comes out in the new language; what was already written stays as it was.
+
+The `deploy/` scripts and the console messages remain in Spanish.
+
+## The memory (`projects/`)
 
 ```
-projects/banco/
+projects/bank/
 ├── architecture/
-│   ├── architecture.txt           # framework y stack; Roomie lo reescribe al cerrar cada reunión
-│   ├── historial/                 # versiones anteriores de architecture.txt
-│   └── (otras notas de texto que quieras sumar)
+│   ├── architecture.txt           # framework and stack; Roomie rewrites it when each meeting closes
+│   ├── historial/                 # previous versions of architecture.txt
+│   └── (other text notes you want to add)
 ├── meeting_notes/
-│   ├── meeting_10-12-2026.txt     # lo que dijo Roomie, con hora, y el resumen final
-│   └── meeting_11-12-2026.txt     # (dos reuniones el mismo día: meeting_11-12-2026_2.txt)
+│   ├── meeting_10-12-2026.txt     # what Roomie said, with times, and the final summary
+│   └── meeting_11-12-2026.txt     # (two meetings on the same day: meeting_11-12-2026_2.txt)
 ├── judgement/
-│   ├── judgement.txt              # el criterio acumulado del proyecto
-│   └── historial/                 # versiones anteriores del criterio
-├── transcripts/                   # lo que se escuchó en cada reunión
-└── notes/                         # notas libres que quieras sumar
+│   ├── judgement.txt              # the project's accumulated judgement
+│   └── historial/                 # previous versions of the judgement
+├── transcripts/                   # what was heard in each meeting
+└── notes/                         # free notes you want to add
 ```
 
-Todo es texto plano y se puede editar a mano. En cada análisis Roomie lee el criterio, la arquitectura (`architecture.txt` y los demás `.txt`, `.md`, etc. de `architecture/`; las imágenes y los `.drawio` se ignoran), las notas y el resumen de las últimas reuniones.
+Everything is plain text and can be edited by hand. In each analysis Roomie reads the judgement, the architecture (`architecture.txt` and the other `.txt`, `.md`, etc. in `architecture/`; images and `.drawio` files are ignored), the notes and the summary of the latest meetings.
 
-- **El criterio** se puede editar también desde Ver › Criterio. Al cerrar cada reunión Roomie lo reescribe conservando lo que agregaste a mano, y guarda la versión anterior en `historial/`.
-- **La arquitectura** (`architecture/architecture.txt`) define el framework y el stack del proyecto, en texto con tres secciones: *Framework*, *Stack* y *Flujo*. Al crear el proyecto queda una plantilla para completar a mano si ya los conocés. Se edita también desde Ver › Arquitectura. Al cerrar cada reunión Roomie lo reescribe con lo nuevo, conservando lo que agregaste a mano, y guarda la versión anterior en `architecture/historial/`. No hace falta un diagrama.
+- **The judgement** can also be edited from View › Judgement. When each meeting closes, Roomie rewrites it keeping what you added, and saves the previous version in `historial/`.
+- **The architecture** (`architecture/architecture.txt`) defines the project's framework and stack, as text with three sections: *Framework*, *Stack* and *Flow*. When the project is created there is a template to fill in by hand if you already know them. It can also be edited from View › Architecture. When each meeting closes, Roomie rewrites it with what's new, keeping what you added by hand, and saves the previous version in `architecture/historial/`. No diagram is needed.
 
-## Seguridad y privacidad
+## Security and privacy
 
-- En la PC no pide clave; desde otro dispositivo, sí. La clave se guarda derivada con scrypt; la sesión va en una cookie `HttpOnly`, `Secure` y `SameSite=Strict`. Cinco claves erradas seguidas bloquean los intentos.
-- El servidor no acepta conexiones de la red local ni pedidos de otros sitios web, y la pantalla tiene una política de contenido estricta.
-- `projects/`, `_seguridad/` y `.env` no se versionan.
-- **El audio no sale de la PC, pero su transcripción se envía a Experiential Labs (nunca imágenes de la pantalla).** Antes de usar Roomie en reuniones con clientes, revisá que el acuerdo de confidencialidad lo permita y qué hace Experiential con los datos del plan gratuito.
+- On the PC it doesn't ask for a password; from any other device, it does. The password is stored derived with scrypt; the session goes in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie. Five wrong passwords in a row block further attempts.
+- The server doesn't accept connections from the local network or requests from other websites, and the page has a strict content security policy.
+- `projects/`, `_seguridad/` and `.env` are not versioned.
+- **The audio never leaves the PC, but its transcript is sent to Experiential Labs (never images of the screen).** Before using Roomie in client meetings, check that your confidentiality agreement allows it and what Experiential does with free-plan data.
 
-## Modo simulado
+## Simulated mode
 
-Para ver la interfaz sin gastar cupo, poné `ROOMIE_LLM=simulado` en `.env`: Roomie muestra globos de ejemplo y arma un resumen y una arquitectura de prueba.
+To see the interface without spending quota, set `ROOMIE_LLM=simulado` in `.env`: Roomie shows sample bubbles and produces a test summary and architecture, in the chosen language.
 
-## Pruebas
+## Tests
 
-En la carpeta del repositorio, con el entorno ya creado:
+In the repository folder, with the environment already created:
 
 ```powershell
 .venv\Scripts\python -m pytest      # Windows
 ```
 
 ```bash
-.venv/bin/python -m pytest          # Linux y macOS
+.venv/bin/python -m pytest          # Linux and macOS
 ```
 
-## Límites conocidos
+## Known limitations
 
-- La captura funciona en Chrome o Edge de escritorio. Firefox no comparte el audio del sistema.
-- Si compartís una ventana (y no la pantalla entera o una pestaña), Windows no entrega su audio: Roomie solo escucha tu micrófono, y te avisa.
-- En macOS y Linux, el audio del sistema al compartir la pantalla entera depende de la versión del sistema y del navegador (en macOS, 14.2 o superior con un Chrome reciente). Lo más seguro es tener la reunión en una pestaña (Meet, Teams web, Zoom web) y compartir esa pestaña con su audio.
-- El arranque automático al iniciar sesión solo está para Windows (`deploy/windows/3-arrancar-con-windows.ps1`). En Linux y macOS, Roomie corre mientras la terminal del script esté abierta.
-- Una reunión a la vez. Si se reinicia Roomie en plena reunión, lo anotado queda en los archivos, pero hay que empezar una reunión nueva.
-- Si el modelo falla al cerrar, la reunión queda cerrada sin consolidar: Reunión › Reintentar cierre.
+- Capture works in desktop Chrome or Edge. Firefox doesn't share system audio.
+- If you share a window (rather than the entire screen or a tab), Windows doesn't deliver its audio: Roomie only hears your microphone, and lets you know.
+- On macOS and Linux, system audio when sharing the entire screen depends on the system and browser version (on macOS, 14.2 or later with a recent Chrome). The safest option is to have the meeting in a tab (Meet, Teams web, Zoom web) and share that tab with its audio.
+- Automatic start at sign-in is only available on Windows (`deploy/windows/3-arrancar-con-windows.ps1`). On Linux and macOS, Roomie runs while the script's terminal is open.
+- One meeting at a time. If Roomie restarts mid-meeting, what was noted stays in the files, but you have to start a new meeting.
+- If the model fails when closing, the meeting is closed without being consolidated: Meeting › Retry closing.

@@ -35,7 +35,8 @@ def test_la_pantalla_se_sirve_con_cabeceras_de_seguridad(cliente):
 
 
 def test_en_la_pc_no_pide_clave(cliente):
-    assert cliente.get("/api/sesion").json() == {"local": True, "configurada": False, "activa": True}
+    assert cliente.get("/api/sesion").json() == {
+        "local": True, "configurada": False, "activa": True, "idioma": "es"}
     assert cliente.get("/api/estado").status_code == 200
 
 
@@ -130,3 +131,27 @@ def test_tipos_de_reunion(cliente):
     claves = [t["clave"] for t in cliente.get("/api/tipos-de-reunion").json()]
     assert claves == ["primera", "assessment", "arquitectura", "seguimiento", "costos"]
     assert [e["clave"] for e in cliente.get("/api/etapas").json()] == ["nuevo", "en_curso", "nos_sumamos"]
+
+
+def test_idioma_de_la_sala(cliente, remoto, cfg, modelo, reloj):
+    assert remoto.put("/api/idioma", json={"idioma": "en"}).status_code == 401
+    assert cliente.put("/api/idioma", json={"idioma": "fr"}).status_code == 422
+    assert cliente.put("/api/idioma", json={"idioma": "en"}).status_code == 204
+    assert cliente.get("/api/sesion").json()["idioma"] == "en"
+    assert cliente.get("/api/estado").json()["idioma"] == "en"
+    assert [t["nombre"] for t in cliente.get("/api/tipos-de-reunion").json()][0] == "First meeting"
+    assert [e["nombre"] for e in cliente.get("/api/etapas").json()] == ["New", "Ongoing", "Joining"]
+    # Los errores también llegan en el idioma de la sala.
+    r = cliente.post("/api/reunion/pregunta", json={"texto": "hola"})
+    assert r.status_code == 409 and r.json()["detail"] == "Start a meeting to ask Roomie."
+    r = cliente.post("/api/reunion", json={"proyecto": "Banco", "etapa": "en_curso"})
+    assert r.status_code == 400 and "Joining" in r.json()["detail"]
+    assert remoto.get("/api/estado").json()["detail"] == "You need to sign in."
+    # Queda guardado: al reiniciar Roomie sigue en inglés.
+    otra = api.crear_app(cfg, modelo, reloj=reloj)
+    try:
+        assert otra.state.sala.idioma == "en"
+    finally:
+        otra.state.sala.detener()
+    assert cliente.put("/api/idioma", json={"idioma": "es"}).status_code == 204
+    assert cliente.get("/api/tipos-de-reunion").json()[0]["nombre"] == "Primera reunión"

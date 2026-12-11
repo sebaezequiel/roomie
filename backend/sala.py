@@ -3,10 +3,12 @@
 La PC captura el audio y manda fragmentos; un hilo los transcribe y analiza de a uno, en orden.
 Roomie trabaja solo con lo que escucha: no recibe imágenes de la pantalla.
 Cada cambio se publica en el bus, y cada pantalla conectada (PC o celular) lo recibe por
-Server-Sent Events. Así todos ven exactamente lo mismo.
+Server-Sent Events. Así todos ven exactamente lo mismo, también en el mismo idioma: el idioma es
+de la sala y se guarda en la carpeta de datos.
 """
 
 import asyncio
+import json
 import logging
 import queue
 import threading
@@ -14,9 +16,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from backend import cerebro
+from backend import cerebro, idiomas
+from backend.idiomas import Traducible, tipo_para_el_modelo
 from backend.llm import ErrorModelo, ModeloNoDisponible
-from backend.proyectos import Proyectos, ProyectoInvalido, a_nombre
+from backend.proyectos import Proyectos, ProyectoInvalido, a_nombre, escribir_atomico
 
 log = logging.getLogger("roomie")
 
@@ -24,9 +27,10 @@ TRANSCRIPCION_RECIENTE = 6_000   # caracteres que acompañan a cada fragmento
 ESPERA_REINTENTO = 5             # segundos
 TIPOS_DE_ROOMIE = set(cerebro.TIPOS_INTERVENCION)
 PROYECTO_GENERAL = "general"     # si no se indica proyecto
+PREFERENCIAS = "preferencias.json"  # en la carpeta de datos: el idioma elegido
 
 
-class Conflicto(RuntimeError):
+class Conflicto(Traducible, RuntimeError):
     """El pedido no tiene sentido en el estado actual de la sala."""
 
 
@@ -72,8 +76,8 @@ class Reunion:
     proyecto: str
     archivo: str
     inicio: datetime
-    tipo: tuple = ("", "")            # (nombre, enfoque) del tipo de reunión
-    etapa: tuple = ("", "")           # (nombre, enfoque) de la etapa del proyecto
+    tipo: str = ""                    # tipo de reunión: una clave de cerebro.TIPOS_REUNION o texto libre
+    etapa: str = ""                   # etapa del proyecto: una clave de cerebro.ETAPAS o texto libre
     estado: str = "activa"            # activa | cerrando | cerrada
     pausada: bool = False
     capturando: bool = False
@@ -97,10 +101,39 @@ class Sala:
         self.trabajando: str | None = None   # lo que hace la cola: "fragmento" | "cierre"
         self.preguntas = 0                   # preguntas respondiéndose en este momento
         self.aviso: dict | None = None
+        self.idioma = self._leer_idioma()
         self._candado = threading.RLock()
         self._cola: queue.Queue = queue.Queue()
         self._hilo = threading.Thread(target=self._trabajar, name="roomie-cola", daemon=True)
         self._hilo.start()
+
+    # ---------- Idioma ----------
+
+    def _leer_idioma(self) -> str:
+        try:
+            datos = json.loads((self.cfg.carpeta_datos / PREFERENCIAS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return idiomas.POR_DEFECTO
+        return idiomas.normalizar(datos.get("idioma") if isinstance(datos, dict) else None)
+
+    def cambiar_idioma(self, idioma: str) -> None:
+        """Cambia el idioma de toda la sala: interfaz, globos nuevos, archivos y voz."""
+        if idioma not in idiomas.IDIOMAS:
+            raise Conflicto("idioma_invalido")
+        with self._candado:
+            self.idioma = idioma
+            escribir_atomico(self.cfg.carpeta_datos / PREFERENCIAS, json.dumps({"idioma": idioma}))
+        self._avisar_estado()
+
+    def _tipo(self, r: Reunion, idioma: str) -> tuple[str, str]:
+        return cerebro.tipo_de_reunion(r.tipo, idioma)
+
+    def _etapa(self, r: Reunion, idioma: str) -> tuple[str, str]:
+        return cerebro.etapa_del_proyecto(r.etapa, idioma)
+
+    def _notas(self, r: Reunion, idioma: str) -> list[str]:
+        """Los globos de la reunión, como se los lee el modelo."""
+        return [f"{tipo_para_el_modelo(b['tipo'], idioma)}: {b['texto']}" for b in r.burbujas]
 
     # ---------- Vista ----------
 
@@ -123,8 +156,8 @@ class Sala:
             reunion = None
             if r:
                 reunion = {
-                    "proyecto": r.proyecto, "archivo": r.archivo, "estado": r.estado, "tipo": r.tipo[0],
-                    "etapa": r.etapa[0],
+                    "proyecto": r.proyecto, "archivo": r.archivo, "estado": r.estado,
+                    "tipo": self._tipo(r, self.idioma)[0], "etapa": self._etapa(r, self.idioma)[0],
                     "inicio": r.inicio.isoformat(timespec="seconds"),
                     "inicio_ts": r.inicio.timestamp(), "ultimo_ts": r.ultimo_ts, "pausada": r.pausada,
                     "capturando": r.capturando, "fragmentos": r.fragmentos, "en_cola": r.en_cola,
@@ -136,6 +169,7 @@ class Sala:
                 "proyecto": self.proyecto, "reunion": reunion, "roomie": self._roomie(),
                 "aviso": self.aviso, "intervalo_segundos": self.cfg.intervalo_segundos,
                 "modelo": getattr(self.modelo, "nombre", "?"), "ahora": self.reloj().timestamp(),
+                "idioma": self.idioma,
             }
 
     def _avisar_estado(self) -> None:
@@ -144,8 +178,9 @@ class Sala:
     def _avisar_todo(self) -> None:
         self.bus.publicar("inicio", self.estado(con_burbujas=True))
 
-    def _avisar_error(self, texto: str) -> None:
+    def _avisar_error(self, clave: str, **datos) -> None:
         with self._candado:
+            texto = idiomas.texto(clave, self.idioma, **datos)
             self.aviso = {"texto": texto, "hora": self.reloj().strftime("%H:%M:%S")}
         log.warning(texto)
         self._avisar_estado()
@@ -157,7 +192,7 @@ class Sala:
         """Anota en el archivo de la reunión y publica. Llamar con el candado tomado."""
         burbuja = {"id": len(r.burbujas) + 1, "tipo": tipo, "texto": texto, "hora": self._hora(),
                    "reunion": r.archivo}
-        self.proyectos.anotar(r.proyecto, r.archivo, tipo, texto, burbuja["hora"])
+        self.proyectos.anotar(r.proyecto, r.archivo, tipo, texto, burbuja["hora"], self.idioma)
         r.burbujas.append(burbuja)
         self.bus.publicar("burbuja", burbuja)
         return burbuja
@@ -165,10 +200,10 @@ class Sala:
     # ---------- Acciones ----------
 
     def elegir_proyecto(self, nombre: str) -> None:
-        self.proyectos.asegurar(nombre)
+        self.proyectos.asegurar(nombre, self.idioma)
         with self._candado:
             if self.reunion and self.reunion.estado != "cerrada" and self.reunion.proyecto != nombre:
-                raise Conflicto("Hay una reunión en curso en otro proyecto. Cerrala primero.")
+                raise Conflicto("reunion_en_otro_proyecto")
             self.proyecto = nombre
         self._avisar_estado()
 
@@ -178,19 +213,17 @@ class Sala:
         orientan en qué se enfoca Roomie. La etapa "en curso" exige un proyecto conocido."""
         with self._candado:
             if self.reunion and self.reunion.estado != "cerrada":
-                raise Conflicto("Ya hay una reunión en curso.")
+                raise Conflicto("ya_hay_reunion")
             nombre = a_nombre(proyecto.strip() or PROYECTO_GENERAL)
             if etapa.strip().lower() == cerebro.ETAPA_CON_MEMORIA and not self.proyectos.existe(nombre):
-                raise ProyectoInvalido(
-                    f"«En curso» es para proyectos que ya trabajamos con Roomie, y «{nombre}» no está "
-                    "en su memoria. Elegí «Nuevo» o «Nos sumamos».")
-            self.proyectos.crear(nombre)
-            tipo_reunion = cerebro.tipo_de_reunion(tipo)
-            etapa_proyecto = cerebro.etapa_del_proyecto(etapa)
+                raise ProyectoInvalido("en_curso_sin_memoria", nombre=nombre)
+            idioma = self.idioma
+            self.proyectos.crear(nombre, idioma)
             ahora = self.reloj()
-            archivo = self.proyectos.nueva_reunion(nombre, ahora, tipo_reunion[0], etapa_proyecto[0])
-            self.reunion = Reunion(proyecto=nombre, archivo=archivo, inicio=ahora, tipo=tipo_reunion,
-                                   etapa=etapa_proyecto)
+            r = Reunion(proyecto=nombre, archivo="", inicio=ahora, tipo=tipo, etapa=etapa)
+            r.archivo = self.proyectos.nueva_reunion(nombre, ahora, self._tipo(r, idioma)[0],
+                                                     self._etapa(r, idioma)[0], idioma)
+            self.reunion = r
             self.proyecto = nombre
             self.aviso = None
         self._avisar_todo()
@@ -199,7 +232,7 @@ class Sala:
     def _activa(self) -> Reunion:
         r = self.reunion
         if not r or r.estado != "activa":
-            raise Conflicto("No hay una reunión en curso.")
+            raise Conflicto("sin_reunion")
         return r
 
     def pausar(self, pausada: bool) -> None:
@@ -236,7 +269,7 @@ class Sala:
             r = self.reunion
             reintento = r and r.estado == "cerrada" and r.resumen is None
             if not r or (r.estado != "activa" and not reintento):
-                raise Conflicto("No hay una reunión para cerrar.")
+                raise Conflicto("nada_para_cerrar")
             r.estado = "cerrando"
             r.capturando = False
             self._cola.put(("cierre", r))
@@ -245,23 +278,25 @@ class Sala:
     def preguntar(self, texto: str) -> dict:
         texto = " ".join(texto.split())[:500]
         if not texto:
-            raise Conflicto("Escribí una pregunta.")
+            raise Conflicto("pregunta_vacia")
         with self._candado:
             r = self.reunion
             if not r:
-                raise Conflicto("Empezá una reunión para preguntarle a Roomie.")
+                raise Conflicto("empeza_para_preguntar")
+            idioma = self.idioma
             self._agregar_burbuja(r, "usuario", texto)
-            conversacion = [f"{b['tipo']}: {b['texto']}" for b in r.burbujas]
+            conversacion = self._notas(r, idioma)
             reciente = "\n".join(r.transcripcion)[-TRANSCRIPCION_RECIENTE:]
             self.preguntas += 1
         self._avisar_estado()
         try:
             respuesta = self._con_reintento(lambda: cerebro.responder(
-                self.modelo, proyecto=r.proyecto, contexto=self.proyectos.contexto(r.proyecto, r.archivo),
+                self.modelo, proyecto=r.proyecto,
+                contexto=self.proyectos.contexto(r.proyecto, r.archivo, idioma=idioma),
                 conversacion=conversacion, transcripcion_reciente=reciente, pregunta=texto,
-                tipo=r.tipo, etapa=r.etapa))
+                tipo=self._tipo(r, idioma), etapa=self._etapa(r, idioma), idioma=idioma))
         except ErrorModelo as error:
-            self._avisar_error(f"No pude responder: {error}")
+            self._avisar_error("no_pude_responder", error=error)
             raise
         finally:
             with self._candado:
@@ -293,7 +328,7 @@ class Sala:
                     return
             except Exception as error:  # el hilo no puede morir
                 log.exception("Error procesando %s", trabajo[0])
-                self._avisar_error(f"Error inesperado: {error}")
+                self._avisar_error("error_inesperado", error=error)
             finally:
                 with self._candado:
                     self.trabajando = None
@@ -307,10 +342,11 @@ class Sala:
         """Para las pruebas: espera a que la cola quede vacía."""
         self._cola.join()
 
-    def _minuto(self, r: Reunion, fin: datetime, segundos: float) -> str:
+    def _minuto(self, r: Reunion, fin: datetime, segundos: float, idioma: str) -> str:
         hasta = max(0, (fin - r.inicio).total_seconds())
         desde = max(0, hasta - segundos)
-        return f"de {int(desde // 60)}:{int(desde % 60):02d} a {int(hasta // 60)}:{int(hasta % 60):02d}"
+        de, a = f"{int(desde // 60)}:{int(desde % 60):02d}", f"{int(hasta // 60)}:{int(hasta % 60):02d}"
+        return f"from {de} to {a}" if idioma == "en" else f"de {de} a {a}"
 
     def _procesar_fragmento(self, r: Reunion, audio, segundos, fin) -> None:
         with self._candado:
@@ -318,17 +354,19 @@ class Sala:
             if r is not self.reunion or r.estado == "cerrada":
                 return
             self.trabajando = "fragmento"
+            idioma = self.idioma
             dichas = [b["texto"] for b in r.burbujas if b["tipo"] in TIPOS_DE_ROOMIE]
             reciente = "\n".join(r.transcripcion)[-TRANSCRIPCION_RECIENTE:]
         self._avisar_estado()
         try:
-            contexto = self.proyectos.contexto(r.proyecto, excluir=r.archivo)
+            contexto = self.proyectos.contexto(r.proyecto, excluir=r.archivo, idioma=idioma)
             resultado = self._con_reintento(lambda: cerebro.analizar_fragmento(
                 self.modelo, proyecto=r.proyecto, contexto=contexto, dichas=dichas,
-                transcripcion_reciente=reciente, minuto=self._minuto(r, fin, segundos),
-                audio=audio, tipo=r.tipo, etapa=r.etapa))
+                transcripcion_reciente=reciente, minuto=self._minuto(r, fin, segundos, idioma),
+                audio=audio, tipo=self._tipo(r, idioma), etapa=self._etapa(r, idioma),
+                idioma=idioma))
         except (ErrorModelo, ProyectoInvalido) as error:
-            self._avisar_error(f"No pude analizar un fragmento: {error}")
+            self._avisar_error("no_pude_analizar", error=error)
             return
         hora = fin.strftime("%H:%M:%S")
         self.proyectos.transcribir(r.proyecto, r.archivo, hora, resultado["transcripcion"])
@@ -344,23 +382,23 @@ class Sala:
     def _procesar_cierre(self, r: Reunion) -> None:
         with self._candado:
             self.trabajando = "cierre"
-            notas = [f"{b['tipo']}: {b['texto']}" for b in r.burbujas]
+            idioma = self.idioma
+            notas = self._notas(r, idioma)
         self._avisar_estado()
         try:
             datos = self._con_reintento(lambda: cerebro.cerrar(
                 self.modelo, proyecto=r.proyecto,
-                contexto=self.proyectos.contexto(r.proyecto, excluir=r.archivo),
+                contexto=self.proyectos.contexto(r.proyecto, excluir=r.archivo, idioma=idioma),
                 notas=notas, transcripcion=self.proyectos.transcripcion(r.proyecto, r.archivo),
-                tipo=r.tipo, etapa=r.etapa))
+                tipo=self._tipo(r, idioma), etapa=self._etapa(r, idioma), idioma=idioma))
         except ErrorModelo as error:
             with self._candado:
                 r.estado = "cerrada"
-            self._avisar_error(f"La reunión quedó cerrada, pero no pude consolidarla: {error}. "
-                               "Podés reintentar desde Reunión > Cerrar reunión.")
+            self._avisar_error("cierre_fallido", error=error)
             return
         ahora = self.reloj()
         self.proyectos.cerrar_reunion(r.proyecto, r.archivo, datos["resumen"], datos["pendientes"],
-                                      ahora.strftime("%H:%M"))
+                                      ahora.strftime("%H:%M"), idioma)
         if datos["criterio"]:
             self.proyectos.guardar_criterio(r.proyecto, datos["criterio"], ahora)
         arquitectura = None

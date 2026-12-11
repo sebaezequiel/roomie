@@ -111,11 +111,11 @@ def test_sin_clave():
 
 def test_transcribe_con_el_transcriptor():
     class Voz:
-        def transcribir(self, audio):
-            return "hola " + audio.decode()
+        def transcribir(self, audio, idioma=None):
+            return f"hola {audio.decode()} ({idioma})"
 
     e, _ = experiencial(lambda c: respuesta_ok(), transcriptor=Voz())
-    assert e.transcribir(b"mundo") == "hola mundo"
+    assert e.transcribir(b"mundo", "en") == "hola mundo (en)"
     with pytest.raises(ErrorModelo):
         Experiential("k", ["m"]).transcribir(b"x")
 
@@ -128,3 +128,16 @@ def test_simulado_transcribe_y_genera(monkeypatch):
     cierre = json.loads(s.generar("i", ["x"], cerebro.ESQUEMA_CIERRE))
     assert isinstance(cierre["arquitectura"], str) and "Stack" in cierre["arquitectura"]
     assert "pantalla" not in json.loads(s.generar("i", ["x"], cerebro.ESQUEMA_FRAGMENTO))
+
+
+def test_simulado_en_ingles(monkeypatch):
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm.random, "random", lambda: 0)
+    s = Simulado()
+    from backend import cerebro
+    assert "simulated" in s.transcribir(b"x", "en")
+    nota = json.loads(s.generar("i", ["x"], cerebro.ESQUEMAS_FRAGMENTO["en"]))["interventions"][0]
+    assert nota["type"] in ("question", "fact", "conclusion", "alert")
+    cierre = json.loads(s.generar("i", ["x"], cerebro.ESQUEMAS_CIERRE["en"]))
+    assert set(cierre) == {"summary", "open_questions", "judgement", "architecture"}
+    assert s.generar("i", ["YOUR TEAMMATE'S QUESTION: costs?"]).startswith("(simulated) On “costs?”")

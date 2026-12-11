@@ -88,3 +88,18 @@ def test_audio_invalido():
         decodificar(b"no es wav")
     with pytest.raises(ErrorModelo, match="16 bits"):
         decodificar(crear_wav(b"\x00" * 8, ancho=1))
+
+
+def test_sin_idioma_fijo_usa_el_de_la_sala():
+    motor = Motor(["x"])
+    w = Whisper("small", "", fabrica(motor, []))
+    w.transcribir(wav(0.1), "en")
+    w.transcribir(wav(0.1))
+    assert [p["language"] for p in motor.pedidos] == ["en", None]
+
+
+def test_roomie_idioma_fija_la_voz():
+    motor = Motor(["x"])
+    Whisper("small", "pt", fabrica(motor, [])).transcribir(wav(0.1), "en")
+    Whisper("small", "auto", fabrica(motor, [])).transcribir(wav(0.1), "en")
+    assert [p["language"] for p in motor.pedidos] == ["pt", None]

@@ -20,12 +20,21 @@
       </div>
     </header>
     <div class="bienvenida-cuerpo">
-      <p class="bienvenida-globo">¡Hola! ¿Arrancamos?</p>
+      <p class="bienvenida-globo" data-t="bienvenida.globo">¡Hola! ¿Arrancamos?</p>
       <div class="escena bienvenida-escena">
-        <img src="/img/roomie.png" alt="Roomie, en su escritorio con auriculares" width="560" height="323">
+        <img src="/img/roomie.png" alt="Roomie, en su escritorio con auriculares" data-t-alt="roomie.alt" width="560" height="323">
       </div>
-      <p class="bienvenida-lema">Tu compañero data engineer para las reuniones.</p>
-      <button type="button" class="boton primario grande" id="iniciar">Iniciar Roomie</button>
+      <p class="bienvenida-lema" data-t="bienvenida.lema">Tu compañero data engineer para las reuniones.</p>
+      <button type="button" class="boton primario grande" id="iniciar" data-t="bienvenida.iniciar">Iniciar Roomie</button>
+      <div class="bienvenida-idioma">
+        <label for="idioma" data-t="idioma">Idioma</label>
+        <span class="selector">
+          <select id="idioma">
+            <option value="es">Spanish</option>
+            <option value="en">English</option>
+          </select>
+        </span>
+      </div>
       <p class="bienvenida-estado" id="bienvenida-estado" role="status">Conectando con Roomie…</p>
     </div>
   </section>
@@ -40,50 +49,50 @@
 
     <nav class="menu" id="menu">
       <div class="menu-item">
-        <button type="button" class="menu-boton" aria-haspopup="true"><u>A</u>rchivo</button>
+        <button type="button" class="menu-boton" aria-haspopup="true" data-t-html="menu.archivo"><u>A</u>rchivo</button>
         <div class="desplegable" role="menu">
-          <button type="button" data-accion="nuevo-proyecto">Nuevo proyecto…</button>
-          <button type="button" data-accion="abrir-proyecto">Abrir proyecto…</button>
+          <button type="button" data-accion="nuevo-proyecto" data-t="menu.nuevo_proyecto">Nuevo proyecto…</button>
+          <button type="button" data-accion="abrir-proyecto" data-t="menu.abrir_proyecto">Abrir proyecto…</button>
           <hr>
-          <button type="button" data-accion="salir" data-solo="remoto">Cerrar sesión</button>
+          <button type="button" data-accion="salir" data-solo="remoto" data-t="menu.salir">Cerrar sesión</button>
         </div>
       </div>
       <div class="menu-item">
-        <button type="button" class="menu-boton" aria-haspopup="true"><u>R</u>eunión</button>
+        <button type="button" class="menu-boton" aria-haspopup="true" data-t-html="menu.reunion"><u>R</u>eunión</button>
         <div class="desplegable" role="menu">
           <button type="button" data-accion="empezar" id="accion-empezar">Empezar reunión…</button>
           <button type="button" data-accion="pausar" id="accion-pausar">Pausar escucha</button>
-          <button type="button" data-accion="preguntar">Preguntarle a Roomie</button>
+          <button type="button" data-accion="preguntar" data-t="menu.preguntar">Preguntarle a Roomie</button>
           <hr>
           <button type="button" data-accion="cerrar" id="accion-cerrar">Cerrar reunión</button>
         </div>
       </div>
       <div class="menu-item">
-        <button type="button" class="menu-boton" aria-haspopup="true"><u>V</u>er</button>
+        <button type="button" class="menu-boton" aria-haspopup="true" data-t-html="menu.ver"><u>V</u>er</button>
         <div class="desplegable" role="menu">
-          <button type="button" data-accion="ver-reuniones">Reuniones anteriores</button>
-          <button type="button" data-accion="ver-criterio">Criterio (judgement)</button>
-          <button type="button" data-accion="ver-arquitectura">Arquitectura</button>
+          <button type="button" data-accion="ver-reuniones" data-t="menu.reuniones">Reuniones anteriores</button>
+          <button type="button" data-accion="ver-criterio" data-t="menu.criterio">Criterio (judgement)</button>
+          <button type="button" data-accion="ver-arquitectura" data-t="menu.arquitectura">Arquitectura</button>
         </div>
       </div>
       <div class="menu-item">
-        <button type="button" class="menu-boton" aria-haspopup="true">A<u>y</u>uda</button>
+        <button type="button" class="menu-boton" aria-haspopup="true" data-t-html="menu.ayuda">A<u>y</u>uda</button>
         <div class="desplegable" role="menu">
-          <button type="button" data-accion="ayuda">Cómo funciona</button>
-          <button type="button" data-accion="estado">Estado de Roomie</button>
+          <button type="button" data-accion="ayuda" data-t="menu.como_funciona">Cómo funciona</button>
+          <button type="button" data-accion="estado" data-t="menu.estado">Estado de Roomie</button>
         </div>
       </div>
       <div class="indicador" id="indicador" data-modo="inactivo"><span class="punto"></span><span id="indicador-texto">Sin reunión</span></div>
     </nav>
 
     <main class="area" id="area">
-      <section class="burbujas" id="burbujas" aria-live="polite" aria-label="Notas de Roomie">
+      <section class="burbujas" id="burbujas" aria-live="polite" aria-label="Notas de Roomie" data-t-aria-label="sala.notas">
         <div class="vacio" id="vacio"></div>
       </section>
       <figure class="mascota" id="mascota" data-estado="inactivo">
         <div class="nube" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="escena">
-          <img src="/img/roomie.png" alt="Roomie, en su escritorio con auriculares" width="560" height="323">
+          <img src="/img/roomie.png" alt="Roomie, en su escritorio con auriculares" data-t-alt="roomie.alt" width="560" height="323">
           <img class="marcas" src="/img/roomie-marcas.png" alt="" width="560" height="323">
         </div>
         <figcaption id="estado-roomie">Sin reunión</figcaption>
@@ -91,9 +100,9 @@
     </main>
 
     <form class="preguntar" id="form-pregunta" autocomplete="off">
-      <label class="oculto" for="pregunta">Pregunta para Roomie</label>
+      <label class="oculto" for="pregunta" data-t="sala.pregunta">Pregunta para Roomie</label>
       <input id="pregunta" maxlength="500" placeholder="Preguntale algo a Roomie…" disabled>
-      <button type="submit" id="enviar-pregunta" disabled>Enviar</button>
+      <button type="submit" id="enviar-pregunta" disabled data-t="sala.enviar">Enviar</button>
     </form>
 
     <footer class="pie" aria-hidden="true">
@@ -108,21 +117,21 @@
     <header class="titulo">
       <h2 id="dialogo-titulo"></h2>
       <div class="botones-ventana">
-        <button type="button" class="b b-x" id="dialogo-cerrar" aria-label="Cerrar"></button>
+        <button type="button" class="b b-x" id="dialogo-cerrar" aria-label="Cerrar" data-t-aria-label="sala.cerrar"></button>
       </div>
     </header>
     <div class="dialogo-cuerpo" id="dialogo-cuerpo"></div>
   </dialog>
 
   <dialog class="ventana dialogo" id="login">
-    <header class="titulo"><h2>Roomie - entrar</h2></header>
+    <header class="titulo"><h2 data-t="login.titulo">Roomie - entrar</h2></header>
     <form class="dialogo-cuerpo" id="form-login">
       <p id="login-texto">Ingresá la clave de Roomie.</p>
       <input type="text" name="usuario" autocomplete="username" value="roomie" hidden>
-      <label class="oculto" for="clave">Clave</label>
+      <label class="oculto" for="clave" data-t="login.clave">Clave</label>
       <input type="password" id="clave" autocomplete="current-password" required>
       <p class="error" id="login-error"></p>
-      <div class="acciones"><button type="submit" class="boton">Entrar</button></div>
+      <div class="acciones"><button type="submit" class="boton" data-t="login.entrar">Entrar</button></div>
     </form>
   </dialog>
 

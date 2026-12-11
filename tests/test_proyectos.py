@@ -111,3 +111,32 @@ def test_contexto_respeta_el_maximo(proyectos):
     proyectos.crear("banco")
     proyectos.guardar_criterio("banco", "x" * 50_000, AHORA)
     assert len(proyectos.contexto("banco", maximo=5_000)) < 6_000
+
+
+def test_proyecto_en_ingles(proyectos):
+    from backend.proyectos import ARQUITECTURA_INICIAL_EN
+    proyectos.crear("Bank", "en")
+    assert proyectos.criterio("bank").startswith("Roomie's judgement")
+    assert proyectos.arquitectura("bank") == ARQUITECTURA_INICIAL_EN
+    assert proyectos.arquitectura_en_texto("bank") == ""   # la plantilla en inglés tampoco va
+    anterior = proyectos.nueva_reunion("bank", datetime(2026, 12, 1, 10), "Assessment", "New", "en")
+    proyectos.anotar("bank", anterior, "alerta", "No owner", "10:01:00", "en")
+    proyectos.cerrar_reunion("bank", anterior, ["Uses SAP"], ["Volume?"], "11:00", "en")
+    r = proyectos.leer_reunion("bank", anterior)
+    assert (r["tipo"], r["etapa"], r["resumen"], r["pendientes"]) == (
+        "Assessment", "New", ["Uses SAP"], ["Volume?"])
+    assert r["burbujas"][0]["tipo"] == "alerta"
+    texto = proyectos.contexto("bank", idioma="en")
+    for esperado in ("## ACCUMULATED JUDGEMENT", "## PREVIOUS MEETINGS", "Open: Volume?",
+                     "(Assessment, stage: New)", "(nothing yet)"):
+        assert esperado in texto
+
+
+def test_lee_notas_en_cualquier_idioma(proyectos):
+    proyectos.crear("banco")
+    archivo = proyectos.nueva_reunion("banco", AHORA, "Seguimiento", "", "es")
+    proyectos.anotar("banco", archivo, "dato", "Usan SAP", "14:31:00", "es")
+    proyectos.anotar("banco", archivo, "dato", "They use SAP", "14:32:00", "en")
+    r = proyectos.leer_reunion("banco", archivo)
+    assert [b["texto"] for b in r["burbujas"]] == ["Usan SAP", "They use SAP"]
+    assert r["tipo"] == "Seguimiento"

@@ -1,17 +1,14 @@
 // Pantalla de Roomie. Todo lo que se ve sale del estado del servidor, que llega por
-// /api/eventos: la PC y el celular muestran siempre la misma reunión.
+// /api/eventos: la PC y el celular muestran siempre la misma reunión, en el mismo idioma.
 
 import { Captura, pedirMedios, puedeCapturar } from "/captura.js";
+import { IDIOMAS, fijarIdioma, idioma, t, traducirPagina } from "/textos.js";
 
 const $ = (id) => document.getElementById(id);
-const ETIQUETAS = {
-  pregunta: "PREGUNTA", dato: "DATO", conclusion: "CONCLUSIÓN", alerta: "ALERTA",
-  usuario: "VOS", respuesta: "ROOMIE",
-};
-const LEYENDAS = {
-  inactivo: "Sin reunión", atento: "Atento", escuchando: "Escuchando", pausa: "En pausa",
-  pensando: "Pensando…", cerrando: "Ordenando mis notas…",
-};
+// Texto de una clave con prefijo, o `otro` si no hay traducción (un tipo o estado desconocido).
+const conPrefijo = (prefijo, clave, otro) => (t(`${prefijo}.${clave}`) === `${prefijo}.${clave}` ? otro : t(`${prefijo}.${clave}`));
+const etiqueta = (tipo) => conPrefijo("globo", tipo, tipo.toUpperCase());
+const leyenda = (estado) => conPrefijo("leyenda", estado, estado);
 
 const app = {
   sesion: null,
@@ -23,6 +20,7 @@ const app = {
   conectado: false,
   captura: null,
   ultimoAviso: null,
+  idiomaPendiente: null,  // elegido antes de poder avisarle al servidor
 };
 
 // ---------- Utilidades ----------
@@ -55,10 +53,10 @@ async function api(ruta, { method, json, form } = {}) {
   const r = await fetch(ruta, init);
   if (r.status === 401 && ruta !== "/api/sesion") {
     mostrarLogin();
-    throw new Error("Hace falta iniciar sesión.");
+    throw new Error(t("error.sesion"));
   }
   if (!r.ok) {
-    let detalle = r.statusText || `Error ${r.status}`;
+    let detalle = r.statusText || t("error.http", { estado: r.status });
     try {
       const datos = await r.json();
       detalle = Array.isArray(datos.detail) ? datos.detail.map((d) => d.msg).join(", ") : datos.detail || detalle;
@@ -180,10 +178,11 @@ async function arrancar() {
   try {
     app.sesion = await api("/api/sesion");
   } catch {
-    avisar("No pude conectarme con Roomie. Reintento…", "error");
+    avisar(t("error.sin_conexion"), "error");
     setTimeout(arrancar, 4000);
     return;
   }
+  if (!app.idiomaPendiente) adoptarIdioma(app.sesion.idioma);
   document.querySelectorAll('[data-solo="remoto"]').forEach((b) => { b.hidden = app.sesion.local; });
   if (!app.sesion.activa) { mostrarLogin(); return; }
   conectar();
@@ -192,8 +191,8 @@ async function arrancar() {
 function mostrarLogin() {
   const dlg = $("login");
   $("login-texto").textContent = app.sesion && !app.sesion.configurada
-    ? "Todavía no se creó la clave. En la PC, ejecutá deploy\\windows\\1-crear-clave.ps1."
-    : "Ingresá la clave de Roomie.";
+    ? t("login.sin_clave")
+    : t("login.texto");
   abrirVentana(dlg);
   $("clave").focus();
 }
@@ -245,6 +244,7 @@ function limpiarBurbujas() {
 }
 
 function aplicarInicio(s) {
+  if (app.idiomaPendiente) enviarIdioma(app.idiomaPendiente);
   limpiarBurbujas();
   app.archivo = s.reunion ? s.reunion.archivo : null;
   for (const b of (s.reunion && s.reunion.burbujas) || []) agregarBurbuja(b, false);
@@ -263,19 +263,20 @@ function aplicarEstado(s) {
   if (archivo !== app.archivo) { app.sala = s; refrescar(); return; }
   app.sala = s;
   app.desfase = Date.now() / 1000 - s.ahora;
+  if (!app.idiomaPendiente && s.idioma && s.idioma !== idioma()) { adoptarIdioma(s.idioma); return; }
 
   const tipo = s.reunion && s.reunion.estado !== "cerrada" && s.reunion.tipo ? ` · ${s.reunion.tipo}` : "";
   document.title = s.proyecto ? `Roomie - ${s.proyecto}${tipo}` : "Roomie";
-  $("titulo").textContent = `Roomie - ${s.proyecto || "sin proyecto"}${tipo}`;
+  $("titulo").textContent = `Roomie - ${s.proyecto || t("sala.sin_proyecto")}${tipo}`;
   const mascota = $("mascota");
   mascota.dataset.estado = s.roomie;
-  $("estado-roomie").textContent = LEYENDAS[s.roomie] || s.roomie;
+  $("estado-roomie").textContent = leyenda(s.roomie);
 
   const r = s.reunion;
   const hayReunion = Boolean(r);
   $("pregunta").disabled = !hayReunion;
   $("enviar-pregunta").disabled = !hayReunion;
-  $("pregunta").placeholder = hayReunion ? "Preguntale algo a Roomie…" : "Empezá una reunión para preguntarle a Roomie";
+  $("pregunta").placeholder = hayReunion ? t("sala.preguntale") : t("sala.empeza_para_preguntar");
 
   // La captura de esta pantalla sigue a la sala (por ejemplo, si cierran desde el celular).
   if (app.captura) {
@@ -299,19 +300,19 @@ function pintarIndicador() {
   const texto = $("indicador-texto");
   const r = reunion();
   let modo = "inactivo";
-  let leyenda = "Sin reunión";
+  let rotulo = leyenda("inactivo");
   if (!app.conectado) {
-    modo = "desconectado"; leyenda = "Reconectando…";
+    modo = "desconectado"; rotulo = t("indicador.reconectando");
   } else if (r && r.estado === "cerrando") {
-    modo = "pausa"; leyenda = "Cerrando…";
+    modo = "pausa"; rotulo = t("indicador.cerrando");
   } else if (r && r.estado === "activa") {
-    const transcurrido = reloj(ahoraServidor() - r.inicio_ts);
-    if (r.pausada) { modo = "pausa"; leyenda = `En pausa · ${transcurrido}`; }
-    else if (r.capturando) { modo = "escuchando"; leyenda = `REC ${transcurrido}`; }
-    else { modo = "atento"; leyenda = `Reunión ${transcurrido} · sin captura`; }
+    const tiempo = reloj(ahoraServidor() - r.inicio_ts);
+    if (r.pausada) { modo = "pausa"; rotulo = t("indicador.pausa", { tiempo }); }
+    else if (r.capturando) { modo = "escuchando"; rotulo = `REC ${tiempo}`; }
+    else { modo = "atento"; rotulo = t("indicador.sin_captura", { tiempo }); }
   }
   ind.dataset.modo = modo;
-  texto.textContent = leyenda;
+  texto.textContent = rotulo;
   pintarBienvenida();
 
   // Barra inferior: cuánto falta para el próximo análisis.
@@ -329,15 +330,15 @@ function pintarIndicador() {
 function pintarMenu() {
   const r = reunion();
   const empezar = $("accion-empezar");
-  empezar.textContent = enCurso() ? "Compartir audio…" : "Empezar reunión…";
+  empezar.textContent = enCurso() ? t("menu.compartir") : t("menu.empezar");
   empezar.disabled = Boolean(r && r.estado === "cerrando") || capturandoAca();
   const pausar = $("accion-pausar");
   pausar.disabled = !enCurso();
-  pausar.textContent = r && r.pausada ? "Reanudar escucha" : "Pausar escucha";
+  pausar.textContent = r && r.pausada ? t("menu.reanudar") : t("menu.pausar");
   const cerrar = $("accion-cerrar");
   const reintentar = Boolean(r && r.estado === "cerrada" && !r.resumen);
   cerrar.disabled = !(enCurso() || reintentar);
-  cerrar.textContent = reintentar ? "Reintentar cierre" : "Cerrar reunión";
+  cerrar.textContent = reintentar ? t("menu.reintentar_cierre") : t("menu.cerrar");
 }
 
 function pintarVacio() {
@@ -347,13 +348,11 @@ function pintarVacio() {
   const s = app.sala;
   const enPc = puedeCapturar();
   if (!s || !s.proyecto) {
-    vacio.textContent = "¡Hola! Soy Roomie. Elegí o creá un proyecto en Archivo, y después empezá una reunión desde Reunión › Empezar reunión.";
+    vacio.textContent = t("vacio.sin_proyecto");
   } else if (!enCurso()) {
-    vacio.textContent = enPc
-      ? `Proyecto «${s.proyecto}» listo. Empezá una reunión desde Reunión › Empezar reunión: vas a compartir el audio de la reunión.`
-      : `Proyecto «${s.proyecto}». Cuando empiece la reunión en la PC, acá vas a ver lo mismo que ahí.`;
+    vacio.textContent = t(enPc ? "vacio.listo_pc" : "vacio.listo_remoto", { proyecto: s.proyecto });
   } else {
-    vacio.textContent = `Te escucho. Voy a anotar preguntas, datos y conclusiones a medida que avance la reunión (analizo cada ${duracion(s.intervalo_segundos)}).`;
+    vacio.textContent = t("vacio.escuchando", { cada: duracion(s.intervalo_segundos) });
   }
 }
 
@@ -362,7 +361,7 @@ function pintarVacio() {
 function crearBurbuja(b) {
   return el("article", { class: "burbuja", "data-tipo": b.tipo },
     el("span", { class: "hora" }, b.hora.slice(0, 5)),
-    el("span", { class: "etiqueta" }, ETIQUETAS[b.tipo] || b.tipo.toUpperCase()),
+    el("span", { class: "etiqueta" }, etiqueta(b.tipo)),
     el("p", { class: "texto" }, b.texto));
 }
 
@@ -407,18 +406,20 @@ function pintarResumen() {
   const anterior = lista.querySelector(".resumen");
   const r = reunion();
   if (!r || r.estado !== "cerrada" || !r.resumen) { if (anterior) anterior.remove(); marcarUltima(); return; }
-  if (anterior && anterior.dataset.archivo === r.archivo) return;
+  if (anterior && anterior.dataset.archivo === r.archivo && anterior.dataset.idioma === idioma()) return;
+  const nueva = !anterior || anterior.dataset.archivo !== r.archivo;   // si no, solo cambió el idioma
   if (anterior) anterior.remove();
   const datos = r.resumen;
-  const pie = [datos.criterio_actualizado && "Criterio actualizado (judgement.txt)",
-               datos.arquitectura && `Arquitectura actualizada (${datos.arquitectura})`].filter(Boolean).join(" · ");
-  const tarjeta = el("section", { class: "resumen nueva", "data-archivo": r.archivo },
-    el("h3", {}, "Resumen de la reunión"),
-    datos.resumen.length ? el("ul", {}, datos.resumen.map((x) => el("li", {}, x))) : el("p", {}, "Sin novedades."),
-    datos.pendientes.length ? [el("h4", {}, "Preguntas abiertas"), el("ul", {}, datos.pendientes.map((x) => el("li", {}, x)))] : null,
+  const pie = [datos.criterio_actualizado && t("resumen.criterio"),
+               datos.arquitectura && t("resumen.arquitectura", { archivo: datos.arquitectura })].filter(Boolean).join(" · ");
+  const tarjeta = el("section", { class: nueva ? "resumen nueva" : "resumen", "data-archivo": r.archivo, "data-idioma": idioma() },
+    el("h3", {}, t("resumen.titulo")),
+    datos.resumen.length ? el("ul", {}, datos.resumen.map((x) => el("li", {}, x))) : el("p", {}, t("resumen.sin_novedades")),
+    datos.pendientes.length ? [el("h4", {}, t("resumen.pendientes")), el("ul", {}, datos.pendientes.map((x) => el("li", {}, x)))] : null,
     pie ? el("p", { class: "pie-resumen" }, pie) : null);
   lista.append(tarjeta);
   marcarUltima();
+  if (!nueva) return;
   hablar();
   lista.scrollTop = lista.scrollHeight;
 }
@@ -453,7 +454,7 @@ const ACCIONES = {
   salir: async () => { await api("/api/sesion", { method: "DELETE" }); location.reload(); },
   empezar: dialogoEmpezar,
   pausar: async () => { await api("/api/reunion/pausa", { json: { pausada: !reunion().pausada } }); },
-  preguntar: () => { if ($("pregunta").disabled) avisar("Empezá una reunión para preguntarle a Roomie."); else $("pregunta").focus(); },
+  preguntar: () => { if ($("pregunta").disabled) avisar(t("sala.empeza_para_preguntar")); else $("pregunta").focus(); },
   cerrar: dialogoCerrar,
   "ver-reuniones": dialogoReuniones,
   "ver-criterio": dialogoCriterio,
@@ -493,30 +494,30 @@ function abrirDialogo(titulo, ...contenido) {
 
 function acciones(...botones) { return el("div", { class: "acciones" }, botones); }
 function boton(texto, onclick, clase = "") { return el("button", { type: "button", class: `boton ${clase}`, onclick }, texto); }
-const cancelar = () => boton("Cancelar", () => dialogo.close());
+const cancelar = () => boton(t("cancelar"), () => dialogo.close());
 
 function proyectoActual() {
   const p = app.sala && app.sala.proyecto;
-  if (!p) throw new Error("Primero elegí o creá un proyecto (menú Archivo).");
+  if (!p) throw new Error(t("proyecto.elegi_primero"));
   return p;
 }
 
 function dialogoNuevoProyecto() {
-  const campo = el("input", { type: "text", maxlength: "60", placeholder: "Ej.: Banco Nación", required: true });
+  const campo = el("input", { type: "text", maxlength: "60", placeholder: t("proyecto.ejemplo"), required: true });
   const formulario = el("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       try {
         const { nombre } = await api("/api/proyectos", { json: { nombre: campo.value } });
         dialogo.close();
-        avisar(`Proyecto «${nombre}» listo.`);
+        avisar(t("proyecto.listo", { nombre }));
       } catch (error) { avisar(error.message, "error"); }
     },
   },
-  el("p", {}, "Nombre del proyecto o cliente. Roomie le crea su carpeta con architecture/, meeting_notes/ y judgement/."),
+  el("p", {}, t("proyecto.nuevo_texto")),
   campo,
-  acciones(cancelar(), el("button", { type: "submit", class: "boton primario" }, "Crear")));
-  abrirDialogo("Nuevo proyecto", formulario);
+  acciones(cancelar(), el("button", { type: "submit", class: "boton primario" }, t("proyecto.crear"))));
+  abrirDialogo(t("proyecto.nuevo"), formulario);
   campo.focus();
 }
 
@@ -530,10 +531,10 @@ async function dialogoAbrirProyecto() {
         dialogo.close();
       } catch (error) { avisar(error.message, "error"); }
     },
-  }, p.nombre, el("span", { class: "detalle" }, `${p.reuniones} ${p.reuniones === 1 ? "reunión" : "reuniones"}`))));
-  abrirDialogo("Abrir proyecto",
-    proyectos.length ? lista : el("p", {}, "Todavía no hay proyectos."),
-    acciones(cancelar(), boton("Nuevo proyecto…", dialogoNuevoProyecto, "primario")));
+  }, p.nombre, el("span", { class: "detalle" }, t("reuniones", { n: p.reuniones })))));
+  abrirDialogo(t("proyecto.abrir"),
+    proyectos.length ? lista : el("p", {}, t("proyecto.ninguno")),
+    acciones(cancelar(), boton(t("proyecto.nuevo_boton"), dialogoNuevoProyecto, "primario")));
 }
 
 // Mismo criterio que el servidor (proyectos.a_nombre), solo para el aviso en pantalla.
@@ -542,15 +543,13 @@ function aNombre(texto) {
     .replace(/[^a-z0-9]+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 40).replace(/[_-]+$/, "");
 }
 
-const NOTA_CAPTURA = "Roomie solo escucha: la pantalla se comparte únicamente para obtener el audio de la reunión, y la imagen no se lee ni se envía. En la ventana del navegador elegí «Toda la pantalla» y marcá «Compartir audio del sistema». Si la reunión es en una pestaña (Meet, Teams web), podés elegir esa pestaña con «Compartir audio de la pestaña».";
-
 function opcionesDeCaptura() {
   const pantalla = el("input", { type: "checkbox", checked: true });
   const microfono = el("input", { type: "checkbox", checked: true });
   const nodos = [
-    el("label", { class: "opcion" }, pantalla, el("span", {}, "Audio de la reunión, vía compartir pantalla (lo que dicen los demás)")),
-    el("label", { class: "opcion" }, microfono, el("span", {}, "Compartir mi micrófono (lo que digo yo)")),
-    el("p", { class: "nota" }, NOTA_CAPTURA),
+    el("label", { class: "opcion" }, pantalla, el("span", {}, t("captura.pantalla"))),
+    el("label", { class: "opcion" }, microfono, el("span", {}, t("captura.microfono"))),
+    el("p", { class: "nota" }, t("captura.nota")),
   ];
   return { pantalla, microfono, nodos };
 }
@@ -559,7 +558,7 @@ async function capturar(opciones) {
   try {
     return await pedirMedios({ pantalla: opciones.pantalla.checked, microfono: opciones.microfono.checked });
   } catch (error) {
-    avisar(error.name === "NotAllowedError" ? "No se compartió nada: cancelaste o falta permiso." : `No pude capturar: ${error.message}`, "error");
+    avisar(error.name === "NotAllowedError" ? t("captura.cancelada") : t("captura.error", { error: error.message }), "error");
     return null;
   }
 }
@@ -608,14 +607,14 @@ async function pantallaInicio() {
   // Etapa del proyecto. «En curso» es solo para proyectos que Roomie ya conoce: con uno
   // conocido se sugiere sola; con uno nuevo queda deshabilitada.
   let etapaTocada = false;
-  const etapa = grupoDeChips("etapa", "Etapa del proyecto", [
-    { clave: "", nombre: "Sin indicar", enfoque: "Sin etapa: no asumo si el proyecto arranca o ya está en marcha." },
+  const etapa = grupoDeChips("etapa", t("inicio.etapa_aria"), [
+    { clave: "", nombre: t("inicio.sin_etapa"), enfoque: t("inicio.sin_etapa_enfoque") },
     ...etapas]);
   etapa.nodos[0].addEventListener("click", (e) => { if (e.target.matches("input:not(:disabled)")) etapaTocada = true; });
 
   const campoProyecto = el("input", {
     type: "text", id: "inicio-proyecto", maxlength: "60", list: "lista-proyectos",
-    placeholder: "Ej.: Banco Nación", value: (app.sala && app.sala.proyecto) || "",
+    placeholder: t("proyecto.ejemplo"), value: (app.sala && app.sala.proyecto) || "",
   });
   const lista = el("datalist", { id: "lista-proyectos" }, proyectos.map((p) => el("option", { value: p.nombre })));
   const pistaProyecto = el("p", { class: "nota pista" });
@@ -623,33 +622,30 @@ async function pantallaInicio() {
     const nombre = aNombre(campoProyecto.value);
     const conocido = conocidos.get(nombre || "general");
     if (!campoProyecto.value.trim()) {
-      pistaProyecto.textContent = conocido
-        ? "Sin proyecto: uso la carpeta «general», que ya está en mi memoria."
-        : "Sin proyecto: guardo todo en la carpeta «general».";
+      pistaProyecto.textContent = conocido ? t("inicio.pista_general_conocida") : t("inicio.pista_general");
       pistaProyecto.dataset.modo = "";
     } else if (!nombre) {
-      pistaProyecto.textContent = "El nombre tiene que tener letras o números.";
+      pistaProyecto.textContent = t("inicio.pista_invalido");
       pistaProyecto.dataset.modo = "error";
     } else if (conocido) {
-      const n = conocido.reuniones;
-      pistaProyecto.textContent = `Ya conozco «${nombre}»: uso su memoria (${n} ${n === 1 ? "reunión" : "reuniones"}, criterio y arquitectura).`;
+      pistaProyecto.textContent = t("inicio.pista_conocido", { nombre, reuniones: t("reuniones", { n: conocido.reuniones }) });
       pistaProyecto.dataset.modo = "conocido";
     } else {
-      pistaProyecto.textContent = `Proyecto nuevo para mí: creo la carpeta «${nombre}». Elegí si arranca de cero («Nuevo») o si ya venía andando y nos sumamos («Nos sumamos»).`;
+      pistaProyecto.textContent = t("inicio.pista_nuevo", { nombre });
       pistaProyecto.dataset.modo = "nuevo";
     }
     const enMemoria = Boolean(conocido) && Boolean(nombre || !campoProyecto.value.trim());
-    etapa.habilitar("en_curso", enMemoria, "Solo para proyectos que ya trabajamos con Roomie.");
+    etapa.habilitar("en_curso", enMemoria, t("inicio.solo_conocidos"));
     if (!enMemoria && etapa.valor === "en_curso") { etapa.elegir(""); etapaTocada = false; }
     if (!etapaTocada) etapa.elegir(enMemoria && conocido.reuniones > 0 ? "en_curso" : "");
   }
   campoProyecto.addEventListener("input", pintarPistaProyecto);
 
-  const campoOtra = el("input", { type: "text", maxlength: "80", placeholder: "Ej.: workshop de calidad de datos", hidden: true });
-  const tipo = grupoDeChips("tipo-reunion", "Tipo de reunión", [
-    { clave: "", nombre: "General", enfoque: "Sin tipo: escucho con foco general en las decisiones." },
+  const campoOtra = el("input", { type: "text", maxlength: "80", placeholder: t("inicio.otra_ejemplo"), hidden: true });
+  const tipo = grupoDeChips("tipo-reunion", t("inicio.tipo_aria"), [
+    { clave: "", nombre: t("inicio.general"), enfoque: t("inicio.general_enfoque") },
     ...tipos,
-    { clave: "__otra__", nombre: "Otra…", enfoque: "Contame de qué se trata y ajusto mi foco." },
+    { clave: "__otra__", nombre: t("inicio.otra"), enfoque: t("inicio.otra_enfoque") },
   ], (o) => {
     campoOtra.hidden = o.clave !== "__otra__";
     if (!campoOtra.hidden) campoOtra.focus();
@@ -684,20 +680,20 @@ async function pantallaInicio() {
   },
   el("div", { class: "inicio-cabecera" },
     el("img", { src: "/img/roomie.png", alt: "", width: "560", height: "323" }),
-    el("p", {}, "¡Hola! Antes de entrar a la sala, contame un poco. Todo es opcional, pero me ayuda a enfocarme.")),
-  el("label", { class: "campo", for: "inicio-proyecto" }, "Proyecto"),
+    el("p", {}, t("inicio.hola"))),
+  el("label", { class: "campo", for: "inicio-proyecto" }, t("inicio.proyecto")),
   campoProyecto, lista, pistaProyecto,
-  el("p", { class: "campo" }, "Etapa"),
+  el("p", { class: "campo" }, t("inicio.etapa")),
   etapa.nodos,
-  el("p", { class: "campo" }, "Reunión"),
+  el("p", { class: "campo" }, t("inicio.reunion")),
   tipo.nodos[0], campoOtra, tipo.nodos[1],
-  captura ? [el("p", { class: "campo" }, "Qué escucho"), captura.nodos]
-    : el("p", { class: "nota" }, "Este dispositivo no puede capturar el audio de la reunión: eso se hace desde la PC (Chrome o Edge). Desde acá podés empezar la reunión, seguirla y hacerle preguntas a Roomie."),
+  captura ? [el("p", { class: "campo" }, t("inicio.que_escucho")), captura.nodos]
+    : el("p", { class: "nota" }, t("inicio.no_captura")),
   acciones(
-    boton("Solo mirar", () => dialogo.close()),
-    puede && boton("Entrar sin captura", () => entrar(false)),
-    el("button", { type: "submit", class: "boton primario" }, puede ? "Entrar a la sala" : "Empezar reunión")));
-  abrirDialogo("Roomie - nueva reunión", formulario);
+    boton(t("inicio.solo_mirar"), () => dialogo.close()),
+    puede && boton(t("inicio.sin_captura"), () => entrar(false)),
+    el("button", { type: "submit", class: "boton primario" }, puede ? t("inicio.entrar") : t("inicio.empezar"))));
+  abrirDialogo(t("inicio.titulo"), formulario);
   dialogo.classList.add("ancho");
   campoProyecto.focus();
 }
@@ -705,7 +701,7 @@ async function pantallaInicio() {
 function dialogoCompartir() {
   const captura = opcionesDeCaptura();
   async function compartir() {
-    if (!captura.pantalla.checked && !captura.microfono.checked) { avisar("Elegí al menos el audio de la reunión o el micrófono.", "error"); return; }
+    if (!captura.pantalla.checked && !captura.microfono.checked) { avisar(t("captura.elegi_algo"), "error"); return; }
     const medios = await capturar(captura);
     if (!medios) return;
     try {
@@ -717,15 +713,15 @@ function dialogoCompartir() {
     }
   }
   if (!puedeCapturar()) {
-    abrirDialogo("Compartir audio",
-      el("p", {}, "Este dispositivo no puede capturar el audio de la reunión. Eso se hace desde la PC (Chrome o Edge)."),
+    abrirDialogo(t("captura.compartir_titulo"),
+      el("p", {}, t("captura.no_puede")),
       acciones(cancelar()));
     return;
   }
-  abrirDialogo("Compartir audio",
-    el("p", {}, `Hay una reunión en curso en «${reunion().proyecto}». Compartí el audio para que Roomie la escuche.`),
+  abrirDialogo(t("captura.compartir_titulo"),
+    el("p", {}, t("captura.compartir_texto", { proyecto: reunion().proyecto })),
     captura.nodos,
-    acciones(cancelar(), boton("Compartir", compartir, "primario")));
+    acciones(cancelar(), boton(t("captura.compartir"), compartir, "primario")));
 }
 
 async function iniciarCaptura(medios) {
@@ -736,7 +732,7 @@ async function iniciarCaptura(medios) {
       if (app.captura === captura) app.captura = null;
       api("/api/reunion/captura", { json: { activa: false } }).catch(() => {});
       if (motivo === "pantalla" && enCurso()) {
-        avisar("Dejaste de compartir la pantalla, y con ella el audio de la reunión. La reunión sigue abierta: podés volver a compartir desde Reunión › Compartir audio.", "info", 9000);
+        avisar(t("captura.dejaste"), "info", 9000);
       }
       pintarMenu();
     },
@@ -748,9 +744,9 @@ async function iniciarCaptura(medios) {
   pintarMenu();
   const audioDePantalla = medios.pantalla && medios.pantalla.getAudioTracks().length > 0;
   if (!captura.tieneAudio) {
-    avisar("No hay audio compartido: Roomie no tiene nada que escuchar. Volvé a compartir marcando «Compartir audio del sistema» o el micrófono.", "error", 9000);
+    avisar(t("captura.sin_audio"), "error", 9000);
   } else if (medios.pantalla && !audioDePantalla) {
-    avisar("Se compartió la pantalla sin su audio: Roomie solo va a escuchar tu micrófono. Para escuchar a los demás, compartí «Toda la pantalla» con «Compartir audio del sistema».", "error", 12000);
+    avisar(t("captura.sin_audio_pantalla"), "error", 12000);
   }
 }
 
@@ -761,16 +757,16 @@ async function enviarFragmento({ audio, segundos }) {
   try {
     await api("/api/reunion/fragmento", { form });
   } catch (error) {
-    avisar(`No pude enviar el fragmento: ${error.message}`, "error");
+    avisar(t("captura.fragmento", { error: error.message }), "error");
   }
 }
 
 function dialogoCerrar() {
   const r = reunion();
   const reintentar = r && r.estado === "cerrada";
-  abrirDialogo(reintentar ? "Reintentar cierre" : "Cerrar reunión",
-    el("p", {}, "Roomie va a escribir el resumen en las notas de la reunión, actualizar el criterio del proyecto (judgement.txt) y la arquitectura (architecture.txt)."),
-    acciones(cancelar(), boton(reintentar ? "Reintentar" : "Cerrar reunión", async () => {
+  abrirDialogo(reintentar ? t("menu.reintentar_cierre") : t("menu.cerrar"),
+    el("p", {}, t("cerrar.texto")),
+    acciones(cancelar(), boton(reintentar ? t("cerrar.reintentar") : t("menu.cerrar"), async () => {
       dialogo.close();
       try {
         if (app.captura) await app.captura.detener({ enviarResto: true });
@@ -789,31 +785,31 @@ async function dialogoReuniones() {
         const r = await api(`/api/proyectos/${encodeURIComponent(nombre)}/reuniones/${encodeURIComponent(archivo)}`);
         abrirDialogo(archivo,
           r.tipo || r.etapa ? el("p", { class: "nota" },
-            [r.etapa && `Etapa: ${r.etapa}`, r.tipo && `Reunión: ${r.tipo}`].filter(Boolean).join(" · ")) : null,
+            [r.etapa && t("reuniones.etapa", { etapa: r.etapa }), r.tipo && t("reuniones.tipo", { tipo: r.tipo })].filter(Boolean).join(" · ")) : null,
           el("div", { class: "historial" },
-            r.burbujas.length ? r.burbujas.map(crearBurbuja) : el("p", {}, "Roomie no anotó nada en esta reunión."),
-            r.resumen.length ? [el("h3", {}, "Resumen"), el("ul", {}, r.resumen.map((x) => el("li", {}, x)))] : null,
-            r.pendientes.length ? [el("h3", {}, "Preguntas abiertas"), el("ul", {}, r.pendientes.map((x) => el("li", {}, x)))] : null),
-          acciones(boton("‹ Volver", dialogoReuniones)));
+            r.burbujas.length ? r.burbujas.map(crearBurbuja) : el("p", {}, t("reuniones.vacia")),
+            r.resumen.length ? [el("h3", {}, t("reuniones.resumen")), el("ul", {}, r.resumen.map((x) => el("li", {}, x)))] : null,
+            r.pendientes.length ? [el("h3", {}, t("reuniones.pendientes")), el("ul", {}, r.pendientes.map((x) => el("li", {}, x)))] : null),
+          acciones(boton(t("volver"), dialogoReuniones)));
       } catch (error) { avisar(error.message, "error"); }
     },
-  }, archivo.replace(/^meeting_|\.txt$/g, "").replace("_", " · reunión "))));
-  abrirDialogo(`Reuniones de «${nombre}»`,
-    p.reuniones.length ? lista : el("p", {}, "Todavía no hay reuniones en este proyecto."));
+  }, archivo.replace(/^meeting_|\.txt$/g, "").replace("_", t("reuniones.numero")))));
+  abrirDialogo(t("reuniones.titulo", { nombre }),
+    p.reuniones.length ? lista : el("p", {}, t("reuniones.ninguna")));
 }
 
 async function dialogoCriterio() {
   const nombre = proyectoActual();
   const p = await api(`/api/proyectos/${encodeURIComponent(nombre)}`);
   const texto = el("textarea", { spellcheck: "false" }, p.criterio);
-  abrirDialogo(`Criterio de «${nombre}»`,
-    el("p", { class: "nota" }, "Es la memoria destilada de Roomie para este proyecto. La reescribe al cerrar cada reunión (la versión anterior queda en judgement/historial/). Lo que agregues a mano lo conserva."),
+  abrirDialogo(t("criterio.titulo", { nombre }),
+    el("p", { class: "nota" }, t("criterio.nota")),
     texto,
-    acciones(cancelar(), boton("Guardar", async () => {
+    acciones(cancelar(), boton(t("guardar"), async () => {
       try {
         await api(`/api/proyectos/${encodeURIComponent(nombre)}/criterio`, { method: "PUT", json: { texto: texto.value } });
         dialogo.close();
-        avisar("Criterio guardado.");
+        avisar(t("criterio.guardado"));
       } catch (error) { avisar(error.message, "error"); }
     }, "primario")));
 }
@@ -822,46 +818,47 @@ async function dialogoArquitectura() {
   const nombre = proyectoActual();
   const p = await api(`/api/proyectos/${encodeURIComponent(nombre)}`);
   const texto = el("textarea", { spellcheck: "false" }, p.arquitectura);
-  abrirDialogo(`Arquitectura de «${nombre}»`,
+  abrirDialogo(t("arquitectura.titulo", { nombre }),
     el("p", { class: "nota" },
-      "El framework y el stack del proyecto (architecture/architecture.txt). Roomie lo lee en cada reunión y lo reescribe al cerrarla (la versión anterior queda en architecture/historial/). Lo que agregues a mano lo conserva. También lee cualquier otro archivo de texto que dejes en esa carpeta.",
-      p.carpeta ? el("br") : null, p.carpeta ? `Carpeta: ${p.carpeta}\\architecture` : null),
+      t("arquitectura.nota"),
+      p.carpeta ? el("br") : null, p.carpeta ? t("arquitectura.carpeta", { carpeta: p.carpeta }) : null),
     texto,
-    acciones(cancelar(), boton("Guardar", async () => {
+    acciones(cancelar(), boton(t("guardar"), async () => {
       try {
         await api(`/api/proyectos/${encodeURIComponent(nombre)}/arquitectura`, { method: "PUT", json: { texto: texto.value } });
         dialogo.close();
-        avisar("Arquitectura guardada.");
+        avisar(t("arquitectura.guardada"));
       } catch (error) { avisar(error.message, "error"); }
     }, "primario")));
 }
 
 function dialogoAyuda() {
-  abrirDialogo("Cómo funciona Roomie",
-    el("p", {}, "Roomie es un data engineer senior que te acompaña en las reuniones. Escucha el audio de la reunión (lo transcribe en esta PC) y te deja globos con preguntas, datos clave, conclusiones y alertas. Su foco son las decisiones (volumen, costos, dueños, riesgos), no el stack."),
-    el("p", {}, `Cada ${duracion(app.sala ? app.sala.intervalo_segundos : 60)} analiza lo que escuchó. Si no hubo voz, no gasta una consulta.`),
-    el("p", {}, "Al cerrar la reunión escribe el resumen, actualiza el criterio del proyecto (judgement.txt) y la arquitectura: framework y stack (architecture.txt). Todo queda en la carpeta projects/ como texto plano."),
-    el("p", {}, "Desde el celular ves exactamente lo mismo que en la PC, y podés pausar, preguntar o cerrar la reunión."));
+  abrirDialogo(t("ayuda.titulo"),
+    el("p", {}, t("ayuda.que_es")),
+    el("p", {}, t("ayuda.intervalo", { cada: duracion(app.sala ? app.sala.intervalo_segundos : 60) })),
+    el("p", {}, t("ayuda.cierre")),
+    el("p", {}, t("ayuda.celular")));
 }
 
 function dialogoEstado() {
   const s = app.sala || {};
   const r = s.reunion;
   const filas = [
-    ["Conexión", app.conectado ? "en vivo" : "reconectando"],
-    ["Modelo", s.modelo || "?"],
-    ["Análisis cada", s.intervalo_segundos ? `${s.intervalo_segundos} s` : "?"],
-    ["Proyecto", s.proyecto || "ninguno"],
-    ["Reunión", r ? `${r.archivo} (${r.estado})` : "ninguna"],
-    ["Tipo de reunión", (r && r.tipo) || "general"],
-    ["Etapa del proyecto", (r && r.etapa) || "sin indicar"],
-    ["Captura de audio en este dispositivo", capturandoAca() ? "sí" : "no"],
-    ["Fragmentos analizados", r ? r.fragmentos : 0],
-    ["En cola", r ? r.en_cola : 0],
+    [t("estado.conexion"), app.conectado ? t("estado.en_vivo") : t("estado.reconectando")],
+    [t("estado.modelo"), s.modelo || "?"],
+    [t("estado.cada"), s.intervalo_segundos ? `${s.intervalo_segundos} s` : "?"],
+    [t("estado.idioma"), IDIOMAS[idioma()]],
+    [t("estado.proyecto"), s.proyecto || t("estado.ninguno")],
+    [t("estado.reunion"), r ? `${r.archivo} (${conPrefijo("estado", r.estado, r.estado)})` : t("estado.ninguna")],
+    [t("estado.tipo"), (r && r.tipo) || t("estado.general")],
+    [t("estado.etapa"), (r && r.etapa) || t("estado.sin_etapa")],
+    [t("estado.captura"), capturandoAca() ? t("estado.si") : t("estado.no")],
+    [t("estado.fragmentos"), r ? r.fragmentos : 0],
+    [t("estado.en_cola"), r ? r.en_cola : 0],
   ];
-  abrirDialogo("Estado de Roomie",
+  abrirDialogo(t("estado.titulo"),
     el("pre", {}, filas.map(([k, v]) => `${k.padEnd(26, " ")}${v}`).join("\n")),
-    s.aviso ? el("p", { class: "error" }, `Último aviso (${s.aviso.hora}): ${s.aviso.texto}`) : null);
+    s.aviso ? el("p", { class: "error" }, t("estado.aviso", { hora: s.aviso.hora, texto: s.aviso.texto })) : null);
 }
 
 // ---------- Preguntas ----------
@@ -891,15 +888,51 @@ const listo = new Promise((r) => { avisarListo = r; });
 function pintarBienvenida() {
   const estado = $("bienvenida-estado");
   const r = reunion();
-  if (!app.conectado) estado.textContent = "Conectando con Roomie…";
-  else if (r && r.estado !== "cerrada") estado.textContent = `Hay una reunión en curso en «${r.proyecto}».`;
-  else estado.textContent = "Listo para una nueva reunión.";
+  if (!app.conectado) estado.textContent = t("bienvenida.conectando");
+  else if (r && r.estado !== "cerrada") estado.textContent = t("bienvenida.en_curso", { proyecto: r.proyecto });
+  else estado.textContent = t("bienvenida.listo");
 }
+
+// ---------- Idioma ----------
+// Es uno solo para toda la sala: lo guarda el servidor y llega con el estado. Elegirlo en la
+// bienvenida cambia esta pantalla en el acto y le avisa al servidor (y él, a las demás pantallas).
+
+function repintarIdioma() {
+  $("idioma").value = idioma();
+  $("burbujas").querySelectorAll(".burbuja").forEach((b) => {
+    b.querySelector(".etiqueta").textContent = etiqueta(b.dataset.tipo);
+  });
+  if (app.sala) aplicarEstado(app.sala);
+  else pintarBienvenida();
+}
+
+function adoptarIdioma(nuevo) {
+  if (!nuevo || nuevo === idioma()) return;
+  fijarIdioma(nuevo);
+  repintarIdioma();
+}
+
+async function enviarIdioma(nuevo) {
+  try {
+    await api("/api/idioma", { method: "PUT", json: { idioma: nuevo } });
+    if (app.idiomaPendiente === nuevo) app.idiomaPendiente = null;
+  } catch {
+    // Todavía sin conexión: se vuelve a mandar al conectarse (aplicarInicio).
+  }
+}
+
+$("idioma").addEventListener("change", (e) => {
+  app.idiomaPendiente = e.target.value;
+  fijarIdioma(e.target.value);
+  repintarIdioma();
+  enviarIdioma(e.target.value);
+});
 
 $("iniciar").addEventListener("click", async () => {
   const boton = $("iniciar");
   if (boton.disabled) return;
   boton.disabled = true;
+  $("idioma").disabled = true;
   await listo;
   const bienvenida = $("bienvenida");
   const principal = $("ventana");
@@ -931,6 +964,8 @@ $("iniciar").addEventListener("click", async () => {
   if (!(r && r.estado !== "cerrada")) pantallaInicio().catch((error) => avisar(error.message, "error"));
 });
 
+traducirPagina();
+repintarIdioma();
 $("iniciar").focus();
 
 // ---------- Ciclo de vida ----------

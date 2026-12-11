@@ -2,7 +2,7 @@
 para probar sin clave.
 
 Cada modelo expone `generar(instrucciones, partes, esquema) -> str`, donde `partes` es una lista
-de textos, y `transcribir(audio) -> str`. Roomie trabaja solo con lo que escucha: el audio se
+de textos, y `transcribir(audio, idioma) -> str`. Roomie trabaja solo con lo que escucha: el audio se
 transcribe en la PC y al modelo solo le llega texto (nada de imágenes).
 """
 
@@ -13,12 +13,14 @@ import time
 
 import httpx
 
+from backend.idiomas import Traducible
+
 URL = "https://api.experientiallabs.ai/v1"
 TIEMPO_LIMITE = 120          # segundos; sin límite, una conexión colgada frenaría la reunión
 MAXIMO_DE_SALIDA = 8_000     # incluye lo que el modelo gasta razonando antes de contestar
 
 
-class ErrorModelo(RuntimeError):
+class ErrorModelo(Traducible, RuntimeError):
     """El modelo no respondió algo utilizable."""
 
 
@@ -51,16 +53,17 @@ class Experiential:
         if self.transcriptor is not None:
             self.transcriptor.cargar()
 
-    def transcribir(self, audio: bytes) -> str:
+    def transcribir(self, audio: bytes, idioma: str | None = None) -> str:
+        """`idioma`: el de la sala; el transcriptor lo usa salvo que ROOMIE_IDIOMA fije otro."""
         if self.transcriptor is None:
-            raise ErrorModelo("No hay transcriptor de voz configurado.")
-        return self.transcriptor.transcribir(audio)
+            raise ErrorModelo("sin_transcriptor")
+        return self.transcriptor.transcribir(audio, idioma)
 
     def generar(self, instrucciones: str, partes: list[str], esquema: dict | None = None) -> str:
         if not self.api_key:
-            raise ErrorModelo("Falta EXPERIENTIAL_API_KEY en roomie/.env.")
+            raise ErrorModelo("falta_clave_llm")
         if not all(isinstance(p, str) for p in partes):
-            raise ErrorModelo("Roomie solo le manda texto al modelo.")
+            raise ErrorModelo("solo_texto")
         contenido = "\n\n".join(partes)
         ultimo = None
         for modelo in self.modelos:
@@ -84,7 +87,7 @@ class Experiential:
             respuesta = self.http.post("/chat/completions", json=pedido,
                                        headers={"Authorization": f"Bearer {self.api_key}"})
         except httpx.HTTPError as error:
-            raise ModeloNoDisponible(f"Sin conexión con {modelo}: {type(error).__name__}") from None
+            raise ModeloNoDisponible("sin_conexion", modelo=modelo, tipo=type(error).__name__) from None
         if respuesta.status_code != 200:
             raise self._error(modelo, respuesta)
         try:
@@ -93,9 +96,9 @@ class Experiential:
         except (KeyError, IndexError, TypeError):
             texto = fin = None
         if fin == "length":
-            raise ErrorModelo(f"{modelo} cortó la respuesta por longitud.")
+            raise ErrorModelo("cortada", modelo=modelo)
         if not texto:
-            raise ErrorModelo(f"{modelo} devolvió una respuesta vacía.")
+            raise ErrorModelo("vacia_de", modelo=modelo)
         return texto
 
     def _error(self, modelo: str, respuesta: httpx.Response) -> Exception:
@@ -105,13 +108,11 @@ class Experiential:
         estado = respuesta.status_code
         etiqueta = f"{estado} {codigo}".strip()
         if estado == 429 or estado >= 500:
-            return ModeloNoDisponible(f"{modelo} no disponible ({etiqueta}).")
+            return ModeloNoDisponible("no_disponible", modelo=modelo, etiqueta=etiqueta)
         mensaje = str(detalle.get("message") or "").replace(self.api_key, "***")
         if estado in (400, 422):
-            return ErrorModelo(f"{modelo} rechazó el pedido ({etiqueta}). {mensaje}")
-        return ErrorModelo(
-            f"Experiential rechazó el pedido ({etiqueta}). Revisá EXPERIENTIAL_API_KEY y el modelo "
-            f"'{modelo}'. {mensaje}")
+            return ErrorModelo("rechazo_modelo", modelo=modelo, etiqueta=etiqueta, mensaje=mensaje)
+        return ErrorModelo("rechazo_experiential", modelo=modelo, etiqueta=etiqueta, mensaje=mensaje)
 
 
 class Simulado:
@@ -127,21 +128,43 @@ class Simulado:
         ("pregunta", "¿Cuál es el volumen diario de datos?"),
         ("alerta", "No quedó claro quién aprueba el presupuesto de la migración."),
     ]
+    EJEMPLOS_EN = [
+        ("question", "How often does ingestion into Snowflake run?"),
+        ("fact", "Ramón owns the data."),
+        ("question", "Why are they avoiding Airflow as the orchestrator?"),
+        ("conclusion", "Their main goal is to tidy up the framework."),
+        ("conclusion", "Replacing this tool lowers the overall cost."),
+        ("question", "What is the daily data volume?"),
+        ("alert", "It's unclear who approves the migration budget."),
+    ]
 
     def __init__(self):
         self.vuelta = 0
 
-    def transcribir(self, audio: bytes) -> str:
+    def transcribir(self, audio: bytes, idioma: str | None = None) -> str:
+        if idioma == "en":
+            return f"(simulated) Meeting fragment {self.vuelta + 1}."
         return f"(simulado) Fragmento {self.vuelta + 1} de la reunión."
 
     def generar(self, instrucciones: str, partes: list, esquema: dict | None = None) -> str:
+        # El idioma se deduce del pedido: los esquemas y los rótulos de cerebro cambian con él.
         time.sleep(1.5)
         propiedades = (esquema or {}).get("properties", {})
-        if "intervenciones" in propiedades:
-            tipo, texto = self.EJEMPLOS[self.vuelta % len(self.EJEMPLOS)]
+        if "intervenciones" in propiedades or "interventions" in propiedades:
+            en = "interventions" in propiedades
+            tipo, texto = (self.EJEMPLOS_EN if en else self.EJEMPLOS)[self.vuelta % len(self.EJEMPLOS)]
             self.vuelta += 1
+            nota = {"type": tipo, "text": texto} if en else {"tipo": tipo, "texto": texto}
+            clave = "interventions" if en else "intervenciones"
+            return json.dumps({clave: [nota] if random.random() < 0.9 else []})
+        if "judgement" in propiedades:
             return json.dumps({
-                "intervenciones": [{"tipo": tipo, "texto": texto}] if random.random() < 0.9 else [],
+                "summary": ["(simulated) The current state of the data platform was reviewed."],
+                "open_questions": ["Confirm the ingestion frequency."],
+                "judgement": "(simulated) Prioritize cost and operational simplicity over novelty.",
+                "architecture": ("(simulated)\n\n## Framework\n- Medallion (bronze, silver, gold)\n\n"
+                                 "## Stack\n- Source: core banking (CDC)\n- Ingestion: daily batch\n"
+                                 "- Storage: Snowflake\n- Consumption: BI dashboards"),
             })
         if "criterio" in propiedades:
             return json.dumps({
@@ -152,8 +175,11 @@ class Simulado:
                                  "## Stack\n- Fuente: core bancario (CDC)\n- Ingesta: batch diario\n"
                                  "- Almacenamiento: Snowflake\n- Consumo: tableros BI"),
             })
-        pregunta = next((p for p in reversed(partes) if isinstance(p, str)), "")
-        pregunta = re.sub(r"\s+", " ", pregunta.split("PREGUNTA DE TU COMPAÑERO:")[-1]).strip()[-120:]
+        ultima = next((p for p in reversed(partes) if isinstance(p, str)), "")
+        if "YOUR TEAMMATE'S QUESTION:" in ultima:
+            pregunta = re.sub(r"\s+", " ", ultima.split("YOUR TEAMMATE'S QUESTION:")[-1]).strip()[-120:]
+            return f"(simulated) On “{pregunta}”: I'd first check volume, frequency and data owner."
+        pregunta = re.sub(r"\s+", " ", ultima.split("PREGUNTA DE TU COMPAÑERO:")[-1]).strip()[-120:]
         return f"(simulado) Sobre «{pregunta}»: primero validaría volumen, frecuencia y dueño del dato."
 
 

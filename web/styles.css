@@ -505,6 +505,36 @@ button.b:active { background: #cfcfcf; }
 }
 .bienvenida-estado { margin: 0; min-height: 1.3em; font-size: 15px; color: #666; }
 
+/* Idioma: más chico que «Iniciar Roomie», justo debajo. */
+.bienvenida-idioma { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.bienvenida-idioma label { font-weight: 700; }
+.selector { position: relative; display: inline-block; }
+.selector select {
+  appearance: none;
+  border: var(--borde);
+  background: #fff;
+  padding: 4px 34px 4px 10px;
+  font-size: 17px;
+  box-shadow: 3px 3px 0 var(--gris-medio);
+  cursor: pointer;
+  border-radius: 0;
+}
+.selector select:hover:not(:disabled) { background: #f3ecff; }
+.selector select:focus-visible { outline: 3px dashed var(--violeta); outline-offset: 2px; }
+.selector select:disabled { color: #999; cursor: default; box-shadow: none; }
+.selector::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 12px;
+  height: 8px;
+  margin-top: -4px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+
 /* ---------- Pantalla de inicio ---------- */
 
 .dialogo.ancho { width: min(760px, calc(100vw - 28px)); }

@@ -1,5 +1,6 @@
 import pytest
 
+from backend import cerebro
 from backend.llm import ModeloNoDisponible
 from backend.proyectos import Proyectos, ProyectoInvalido
 from backend.sala import Conflicto, Sala
@@ -218,3 +219,75 @@ def test_etapas_de_un_proyecto_nuevo_para_roomie(sala, cfg, modelo, clave, nombr
     sala.esperar()
     pedido = "\n".join(modelo.pedidos[0]["partes"])
     assert f"ETAPA DEL PROYECTO: {nombre}" in pedido and enfoque in pedido
+
+
+CIERRE_EN = {
+    "summary": ["Snowflake is used"], "open_questions": ["Budget?"],
+    "judgement": "Prioritize cost.", "architecture": "## Stack\n- Storage: Snowflake",
+}
+
+
+def test_reunion_en_ingles(sala, modelo, cfg):
+    sala.cambiar_idioma("en")
+    estado = sala.empezar("banco", "arquitectura", "en_curso")
+    assert estado["idioma"] == "en"
+    assert (estado["reunion"]["tipo"], estado["reunion"]["etapa"]) == ("Architecture", "Ongoing")
+    modelo.responder({"interventions": [{"type": "question", "text": "What is the daily volume?"},
+                                        {"type": "pregunta", "text": "tipo en español: no vale"}]},
+                     "I'd start with the volume.", CIERRE_EN)
+    sala.recibir_fragmento(wav(), 60.0)
+    sala.esperar()
+    burbujas = sala.estado(con_burbujas=True)["reunion"]["burbujas"]
+    assert [(b["tipo"], b["texto"]) for b in burbujas] == [("pregunta", "What is the daily volume?")]
+    assert modelo.idiomas_de_voz == ["en"]                  # la voz se transcribe en inglés
+    pedido = modelo.pedidos[0]
+    assert pedido["instrucciones"].startswith("You are Roomie")
+    assert pedido["esquema"] is cerebro.ESQUEMAS_FRAGMENTO["en"]
+    texto = "\n".join(pedido["partes"])
+    assert "MEETING TYPE: Architecture" in texto and "PROJECT STAGE: Ongoing" in texto
+    assert "(from 0:00 to 0:00)" in texto and "ACCUMULATED JUDGEMENT" in texto
+
+    sala.preguntar("Where do I start?")
+    pregunta = "\n".join(modelo.pedidos[1]["partes"])
+    assert "question: What is the daily volume?" in pregunta
+    assert pregunta.endswith("YOUR TEAMMATE'S QUESTION: Where do I start?")
+
+    sala.cerrar()
+    sala.esperar()
+    assert sala.estado()["reunion"]["resumen"]["resumen"] == ["Snowflake is used"]
+    notas = (cfg.carpeta_proyectos / "banco" / "meeting_notes" / "meeting_10-12-2026.txt")
+    texto = notas.read_text(encoding="utf-8")
+    for esperado in ("Roomie - meeting notes", "Project: banco", "Stage: Ongoing",
+                     "Type: Architecture", "QUESTION: What is the daily volume?",
+                     "YOU: Where do I start?", "ANSWER: I'd start with the volume.",
+                     "== Summary ==", "== Open questions =="):
+        assert esperado in texto
+    r = Proyectos(cfg.carpeta_proyectos).leer_reunion("banco", "meeting_10-12-2026.txt")
+    assert (r["etapa"], r["tipo"]) == ("Ongoing", "Architecture")
+    assert [b["tipo"] for b in r["burbujas"]] == ["pregunta", "usuario", "respuesta"]
+    assert (r["resumen"], r["pendientes"]) == (["Snowflake is used"], ["Budget?"])
+    assert (cfg.carpeta_proyectos / "banco" / "judgement" / "judgement.txt").read_text(
+        encoding="utf-8") == "Prioritize cost.\n"
+
+
+def test_cambiar_de_idioma_en_plena_reunion(sala, modelo):
+    sala.empezar("banco", "costos")
+    assert sala.estado()["reunion"]["tipo"] == "Costos y presupuesto"
+    sala.cambiar_idioma("en")
+    assert sala.estado()["reunion"]["tipo"] == "Costs and budget"
+    with pytest.raises(Conflicto) as error:
+        sala.empezar("banco")
+    assert error.value.en("en") == "There is already a meeting in progress."
+    with pytest.raises(Conflicto):
+        sala.cambiar_idioma("fr")
+    assert sala.idioma == "en"
+
+
+def test_los_errores_del_modelo_se_avisan_en_el_idioma_de_la_sala(sala, modelo):
+    sala.cambiar_idioma("en")
+    sala.empezar("banco")
+    modelo.responder("no es json")
+    sala.recibir_fragmento(wav(), 60.0)
+    sala.esperar()
+    assert sala.estado()["aviso"]["texto"] == (
+        "I couldn't analyze a fragment: The model did not return valid JSON.")

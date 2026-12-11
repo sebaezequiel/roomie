@@ -29,7 +29,7 @@ class Config:
     experiential_model: str
     experiential_model_respaldo: str   # vacío = sin respaldo
     whisper_model: str          # modelo de voz local (tiny, base, small, medium...)
-    idioma: str                 # idioma de las reuniones ("es", "en"...) o "auto"
+    idioma: str                 # idioma de la voz ("es", "en"..., "auto"); vacío = el elegido en Roomie
     llm: str                    # "experiential" o "simulado"
     intervalo_valor: float
     intervalo_unidad: str
@@ -82,7 +82,7 @@ def cargar(raiz: Path = RAIZ) -> Config:
         experiential_model=valor("EXPERIENTIAL_MODEL", "gpt-6-luna:free"),
         experiential_model_respaldo=valor("EXPERIENTIAL_MODEL_RESPALDO"),
         whisper_model=valor("ROOMIE_WHISPER_MODEL", "small"),
-        idioma=valor("ROOMIE_IDIOMA", "es").lower(),
+        idioma=valor("ROOMIE_IDIOMA").lower(),
         llm=llm,
         intervalo_valor=numero,
         intervalo_unidad=valor("ROOMIE_INTERVALO_UNIDAD", "s"),

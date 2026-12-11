@@ -20,9 +20,9 @@ def decodificar(audio: bytes) -> np.ndarray:
             canales, ancho, tasa = w.getnchannels(), w.getsampwidth(), w.getframerate()
             crudo = w.readframes(w.getnframes())
     except (wave.Error, EOFError) as error:
-        raise ErrorModelo(f"El audio no es un WAV válido: {error}") from None
+        raise ErrorModelo("wav_invalido", error=error) from None
     if ancho != 2:
-        raise ErrorModelo("El audio tiene que ser WAV de 16 bits.")
+        raise ErrorModelo("wav_16_bits")
     muestras = np.frombuffer(crudo[: len(crudo) // (2 * canales) * 2 * canales], dtype="<i2")
     muestras = muestras.reshape(-1, canales).mean(axis=1) / 32768.0
     if tasa != TASA and len(muestras):
@@ -32,9 +32,12 @@ def decodificar(audio: bytes) -> np.ndarray:
 
 
 class Whisper:
-    def __init__(self, modelo: str = "small", idioma: str = "es", fabrica=None):
+    """`idioma` fija el idioma de la voz (ROOMIE_IDIOMA): "es", "en"..., o "auto" para detectarlo.
+    Vacío: se transcribe en el idioma que se pida en cada llamada (el de la sala)."""
+
+    def __init__(self, modelo: str = "small", idioma: str = "", fabrica=None):
         self.modelo = modelo
-        self.idioma = None if idioma in ("", "auto") else idioma
+        self.idioma = idioma
         self._fabrica = fabrica
         self._motor = None
         self._candado = threading.Lock()
@@ -49,20 +52,23 @@ class Whisper:
                         from faster_whisper import WhisperModel as fabrica
                     self._motor = fabrica(self.modelo, device="cpu", compute_type="int8")
                 except ImportError:
-                    raise ErrorModelo(
-                        "Falta faster-whisper: ejecutá `pip install -r requirements.txt`.") from None
+                    raise ErrorModelo("falta_whisper") from None
                 except Exception as error:
-                    raise ErrorModelo(
-                        f"No pude cargar el modelo de voz '{self.modelo}': {error}") from None
+                    raise ErrorModelo("no_cargo_voz", modelo=self.modelo, error=error) from None
             return self._motor
 
-    def transcribir(self, audio: bytes) -> str:
+    def idioma_de(self, pedido: str | None = None) -> str | None:
+        """El idioma para Whisper; None = que lo detecte."""
+        idioma = self.idioma or pedido or ""
+        return None if idioma in ("", "auto") else idioma
+
+    def transcribir(self, audio: bytes, idioma: str | None = None) -> str:
         muestras = decodificar(audio)
         motor = self.cargar()
         try:
             segmentos, _ = motor.transcribe(
-                muestras, language=self.idioma, vad_filter=True, beam_size=1,
+                muestras, language=self.idioma_de(idioma), vad_filter=True, beam_size=1,
                 condition_on_previous_text=False)
             return " ".join(s.text.strip() for s in segmentos if s.text.strip())
         except Exception as error:
-            raise ErrorModelo(f"No pude transcribir el audio: {error}") from None
+            raise ErrorModelo("no_transcribio", error=error) from None

@@ -28,7 +28,7 @@ def test_cargar_lee_el_env(tmp_path, monkeypatch):
     assert cfg.experiential_api_key == "abc"
     assert (cfg.experiential_model, cfg.llm) == ("gpt-6-luna:free", "experiential")
     assert cfg.experiential_model_respaldo == ""   # sin respaldo salvo que se pida
-    assert (cfg.whisper_model, cfg.idioma) == ("small", "es")
+    assert (cfg.whisper_model, cfg.idioma) == ("small", "")   # la voz sigue al idioma de Roomie
     assert cfg.intervalo_segundos == 120
     assert cfg.carpeta_proyectos == tmp_path / "projects"
     assert "abc" not in repr(cfg)

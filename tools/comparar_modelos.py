@@ -56,7 +56,7 @@ class Voz:
     def __init__(self, modelo: llm.Experiential, texto: str = ""):
         self.modelo, self.texto = modelo, texto
 
-    def transcribir(self, audio):
+    def transcribir(self, audio, idioma=None):
         return self.texto
 
     def generar(self, *args, **kwargs):

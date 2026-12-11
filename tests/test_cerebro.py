@@ -91,3 +91,33 @@ def test_cerrar_con_arquitectura_invalida(modelo):
                       "arquitectura": {"componentes": []}})
     r = cerebro.cerrar(modelo, proyecto="banco", contexto="", notas=[], transcripcion="")
     assert r["arquitectura"] == ""
+
+
+def test_en_ingles_mapea_los_tipos(modelo):
+    modelo.voz = "we use Snowflake"
+    modelo.responder({"interventions": [{"type": "fact", "text": "They use Snowflake."},
+                                        {"type": "alert", "text": "No owner."},
+                                        {"type": "dato", "text": "Spanish type"}]})
+    r = analizar(modelo, idioma="en")
+    assert r["intervenciones"] == [{"tipo": "dato", "texto": "They use Snowflake."},
+                                   {"tipo": "alerta", "texto": "No owner."}]
+    assert modelo.idiomas_de_voz == ["en"]
+    assert "You write in English" in modelo.pedidos[0]["instrucciones"]
+
+
+def test_tipos_y_etapas_en_ingles():
+    assert cerebro.tipo_de_reunion("costos", "en")[0] == "Costs and budget"
+    nombre, enfoque = cerebro.tipo_de_reunion("Data workshop", "en")
+    assert nombre == "Data workshop" and enfoque.startswith("Your teammate described")
+    assert cerebro.etapa_del_proyecto("nos_sumamos", "en")[0] == "Joining"
+    assert cerebro.tipo_de_reunion("costos", "fr")[0] == "Costos y presupuesto"   # desconocido: español
+    assert [t["clave"] for t in cerebro.tipos_de_reunion("en")] == list(cerebro.TIPOS_REUNION)
+
+
+def test_cerrar_en_ingles(modelo):
+    modelo.responder({"summary": ["One"], "open_questions": ["Two?"], "judgement": " J ",
+                      "architecture": "A"})
+    r = cerebro.cerrar(modelo, proyecto="bank", contexto="", notas=[], transcripcion="",
+                       idioma="en")
+    assert r == {"resumen": ["One"], "pendientes": ["Two?"], "criterio": "J", "arquitectura": "A"}
+    assert "(empty)" in modelo.pedidos[0]["partes"][-1]

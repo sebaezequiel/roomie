@@ -12,6 +12,7 @@ import mimetypes
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend import cerebro, config, llm, seguridad
+from backend.idiomas import texto
 from backend.llm import ErrorModelo
 from backend.proyectos import Proyectos, ProyectoInvalido
 from backend.sala import Bus, Conflicto, Sala
@@ -92,6 +94,10 @@ class NuevaReunion(BaseModel):
     etapa: str = Field("", max_length=80)
 
 
+class Idioma(BaseModel):
+    idioma: Literal["es", "en"]
+
+
 class Pausa(BaseModel):
     pausada: bool
 
@@ -127,6 +133,10 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
     # Sin sesión solo se entregan estos archivos (hacen falta para pedir la clave).
     publicos = {"/"} | {"/" + a.relative_to(WEB).as_posix() for a in WEB.rglob("*") if a.is_file()}
 
+    def t(clave: str, **datos) -> str:
+        """Un mensaje en el idioma de la sala."""
+        return texto(clave, sala.idioma, **datos)
+
     def con_sesion(pedido: Request) -> bool:
         return es_de_la_pc(pedido) or seguridad.sesion_valida(
             cfg.carpeta_datos, pedido.cookies.get(COOKIE_SESION))
@@ -134,15 +144,15 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
     def rechazo(pedido: Request):
         if pedido.method not in ("GET", "HEAD"):
             if _viene_de_otro_sitio(pedido):
-                return JSONResponse({"detail": "Origen no permitido."}, status_code=403)
+                return JSONResponse({"detail": t("origen_no_permitido")}, status_code=403)
             largo = pedido.headers.get("content-length", "")
             if largo.isdigit() and int(largo) > CUERPO_MAXIMO:
-                return JSONResponse({"detail": "El envío es demasiado grande."}, status_code=413)
+                return JSONResponse({"detail": t("envio_grande")}, status_code=413)
         ruta = pedido.scope["path"]
         if ruta == "/api/sesion" or (pedido.method in ("GET", "HEAD") and ruta in publicos):
             return None
         if not con_sesion(pedido):
-            return JSONResponse({"detail": "Hace falta iniciar sesión."}, status_code=401)
+            return JSONResponse({"detail": t("falta_sesion")}, status_code=401)
         return None
 
     @app.middleware("http")
@@ -158,36 +168,37 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
+    # Los errores se traducen al idioma de la sala recién al responder.
     @app.exception_handler(Conflicto)
     def _conflicto(_, error):
-        return JSONResponse({"detail": str(error)}, status_code=409)
+        return JSONResponse({"detail": error.en(sala.idioma)}, status_code=409)
 
     @app.exception_handler(ProyectoInvalido)
     def _invalido(_, error):
-        return JSONResponse({"detail": str(error)}, status_code=404)
+        return JSONResponse({"detail": error.en(sala.idioma)}, status_code=404)
 
     @app.exception_handler(ErrorModelo)
     def _modelo(_, error):
-        return JSONResponse({"detail": str(error)}, status_code=502)
+        return JSONResponse({"detail": error.en(sala.idioma)}, status_code=502)
 
     # ---------- Sesión ----------
 
     @app.get("/api/sesion")
     def sesion(pedido: Request):
         return {"local": es_de_la_pc(pedido), "configurada": seguridad.hay_clave(cfg.carpeta_datos),
-                "activa": con_sesion(pedido)}
+                "activa": con_sesion(pedido), "idioma": sala.idioma}
 
     @app.post("/api/sesion", status_code=204)
     def entrar(acceso: Acceso, pedido: Request):
         if not seguridad.hay_clave(cfg.carpeta_datos):
-            raise HTTPException(503, "Todavía no se creó la clave en la PC.")
+            raise HTTPException(503, t("sin_clave_en_pc"))
         espera = freno.segundos_de_espera()
         if espera:
-            raise HTTPException(429, f"Demasiados intentos. Probá de nuevo en {espera} segundos.",
+            raise HTTPException(429, t("demasiados_intentos", espera=espera),
                                 headers={"Retry-After": str(espera)})
         if not seguridad.clave_correcta(cfg.carpeta_datos, acceso.clave):
             freno.anotar_fallo()
-            raise HTTPException(401, "Clave incorrecta.")
+            raise HTTPException(401, t("clave_incorrecta"))
         freno.reiniciar()
         respuesta = Response(status_code=204)
         respuesta.set_cookie(
@@ -202,6 +213,12 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
         respuesta = Response(status_code=204)
         respuesta.delete_cookie(COOKIE_SESION, path="/")
         return respuesta
+
+    # ---------- Idioma ----------
+
+    @app.put("/api/idioma", status_code=204)
+    def cambiar_idioma(datos: Idioma):
+        sala.cambiar_idioma(datos.idioma)
 
     # ---------- Estado compartido ----------
 
@@ -242,7 +259,7 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
         try:
             nombre = proyectos.crear(datos.nombre)
         except ProyectoInvalido as error:
-            raise HTTPException(400, str(error)) from None
+            raise HTTPException(400, error.en(sala.idioma)) from None
         sala.elegir_proyecto(nombre)
         return {"nombre": nombre}
 
@@ -252,7 +269,7 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
 
     @app.get("/api/proyectos/{nombre}")
     def ver_proyecto(nombre: str, pedido: Request):
-        carpeta = proyectos.asegurar(nombre)
+        carpeta = proyectos.asegurar(nombre, sala.idioma)
         return {
             "nombre": nombre,
             "carpeta": str(carpeta) if es_de_la_pc(pedido) else None,
@@ -277,20 +294,18 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
 
     @app.get("/api/tipos-de-reunion")
     def tipos_de_reunion():
-        return [{"clave": clave, "nombre": nombre, "enfoque": enfoque}
-                for clave, (nombre, enfoque) in cerebro.TIPOS_REUNION.items()]
+        return cerebro.tipos_de_reunion(sala.idioma)
 
     @app.get("/api/etapas")
     def etapas():
-        return [{"clave": clave, "nombre": nombre, "enfoque": enfoque}
-                for clave, (nombre, enfoque) in cerebro.ETAPAS.items()]
+        return cerebro.etapas(sala.idioma)
 
     @app.post("/api/reunion", status_code=201)
     def empezar(datos: NuevaReunion):
         try:
             return sala.empezar(datos.proyecto, datos.tipo, datos.etapa)
         except ProyectoInvalido as error:
-            raise HTTPException(400, str(error)) from None
+            raise HTTPException(400, error.en(sala.idioma)) from None
 
     @app.post("/api/reunion/fragmento", status_code=202)
     async def fragmento(segundos: float = Form(..., ge=0, le=3600),
@@ -298,9 +313,9 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
         datos_audio = await audio.read(AUDIO_MAXIMO + 1) if audio else None
         if datos_audio is not None:
             if len(datos_audio) > AUDIO_MAXIMO:
-                raise HTTPException(413, "El audio es demasiado largo.")
+                raise HTTPException(413, t("audio_largo"))
             if datos_audio[:4] != b"RIFF" or datos_audio[8:12] != b"WAVE":
-                raise HTTPException(400, "El audio tiene que ser WAV.")
+                raise HTTPException(400, t("audio_no_wav"))
         aceptado = await asyncio.to_thread(sala.recibir_fragmento, datos_audio or None, segundos)
         log.info("Fragmento de %.0f s: audio %d KB, %s", segundos, len(datos_audio or b"") // 1024,
                  "en cola" if aceptado else "sin análisis")
@@ -316,7 +331,7 @@ def crear_app(cfg: config.Config, modelo=None, reloj=datetime.now) -> FastAPI:
         try:
             activa = bool(json.loads(await pedido.body() or b"{}").get("activa"))
         except (ValueError, AttributeError):
-            raise HTTPException(400, "Pedido inválido.") from None
+            raise HTTPException(400, t("pedido_invalido")) from None
         await asyncio.to_thread(sala.captura, activa)
 
     @app.post("/api/reunion/pregunta")

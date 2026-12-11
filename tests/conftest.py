@@ -19,11 +19,13 @@ class ModeloFalso:
         self.respuestas = []
         self.pedidos = []
         self.voz = "Hablante 1: hola"   # lo que "oye" al transcribir
+        self.idiomas_de_voz = []        # el idioma pedido en cada transcripción
 
     def responder(self, *respuestas):
         self.respuestas.extend(respuestas)
 
-    def transcribir(self, audio):
+    def transcribir(self, audio, idioma=None):
+        self.idiomas_de_voz.append(idioma)
         if isinstance(self.voz, Exception):
             raise self.voz
         return self.voz
@@ -68,7 +70,7 @@ def sin_espera(monkeypatch):
 def cfg(tmp_path):
     return config.Config(
         experiential_api_key="", experiential_model="falso", experiential_model_respaldo="",
-        whisper_model="falso", idioma="es", llm="experiential", intervalo_valor=60,
+        whisper_model="falso", idioma="", llm="experiential", intervalo_valor=60,
         intervalo_unidad="s", carpeta_proyectos=tmp_path / "projects",
         carpeta_datos=tmp_path / "_seguridad")
 

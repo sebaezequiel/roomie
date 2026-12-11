@@ -1,0 +1,13 @@
+{
+  "name": "Roomie",
+  "short_name": "Roomie",
+  "description": "Tu compañero data engineer senior en las reuniones.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e4e4e4",
+  "theme_color": "#7b2ff2",
+  "icons": [
+    { "src": "/img/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/img/icono-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

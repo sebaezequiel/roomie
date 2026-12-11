@@ -1,0 +1,30 @@
+roomie approach
+
+¿Qué es Roomie?
+Roomie es un agente que funciona como un compañero data engineer senior. Su criterio y desenvolvimiento es acorde a un profesional que se enfoca en las decisiones, no en el stack. Su lugar de trabajo es, en primera instancia, en meetings.
+
+¿Cómo trabaja Roomie?
+Roomie tiene dos frentes de trabajo: uno front y otro back
+- front: Roomie se ejecutará en una ventana del browser predeterminado, donde un pequeño icono de Claude personificara a Roomie, del cual aparecerán globos de dialogo, los cuales son los comentarios, preguntas y conclusiones que Roomie, como un profesional, irá recogiendo de las meetings.
+- back: En su carpeta raíz, Roomie guardará todos los comentarios que ha realizado. Además, tendrá un apartado para la arquitectura del proyecto (muy importante en assesments). Esto puede estar ordenado de la siguiente manera:
+	-roomie/
+		-projects/
+			-banco/
+				-architecture/
+					-architecture.txt (framework y stack del proyecto, en texto)
+				-meeting_notes/ (sus comentarios, preguntas, etc, que ha ido generando en las reuniones)
+					-meeting_10-12-2026.txt
+					-meeting_11-12-2026.txt
+				-judgement/
+					-judgement.txt (estas pueden ser indicaciones importantes sobre el criterio de roomie, una especie de resumen de las notas que ira guardando)
+
+
+El propósito es que Roomie pueda tener una memoria de lo visto en cada proyecto, y todo estará en una carpeta especifica para cada proyecto. Notas, comentarios y la arquitectura (framework y stack, en architecture.txt) pueden ser agregados manualmente para facilitar el entendimiento y criterio de Roomie. Su propósito no esta enfocado en el desarrollo de código, sino en las decisiones a implementar acorde a la arquitectura, framework, presupuesto, etc
+
+¿Cómo es posible el trabajo de Roomie?
+* Roomie debe tener acceso al audio del dispositivo para:
+- escuchar lo que el/los stakeholder/s comentan (todo el trabajo de Roomie depende de esto: su fuente de información es la transcripción)
+- (por ahora no trabaja con imágenes de la pantalla, para no disparar el costo de la api key; la arquitectura la entiende desde architecture.txt, no desde diagramas)
+
+* Roomie debe tener definida la api key de un modelo de llm (en primera instancia, Gemini; hoy Experiential Labs)
+* Roomie debe ser accesible desde otros dispositivos, por ejemplo, el celular, ya que, si en una reunión, no es posible ver el browser, al abrir Roomie en el celular debería poder verse lo mismo que muestra en el browser del computador, es decir, deberían estar coordinados, no tener una sesión nueva o distinta

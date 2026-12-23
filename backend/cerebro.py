@@ -221,6 +221,22 @@ Your teammate writes to you during (or after) a meeting. Answer like in a work c
 no more than 70 words, without long lists. If you lack information, say what you would ask to
 get it."""
 
+INSTRUCCIONES_CHARLA = PERSONA + """
+
+Tu compañero te escribe fuera de una reunión, para consultarte sobre el proyecto. Respondé desde tu
+memoria: criterio, arquitectura, notas, reuniones anteriores y lo ya charlado. Si algo no está ahí,
+decilo sin rodeos (y qué habría que preguntar para saberlo); podés opinar con tu experiencia, pero
+dejá claro que es una opinión y no algo que se haya dicho. Directo, como en un chat de trabajo, en
+no más de 150 palabras."""
+
+INSTRUCCIONES_CHARLA_EN = PERSONA_EN + """
+
+Your teammate writes to you outside a meeting, to ask about the project. Answer from your memory:
+judgement, architecture, notes, previous meetings and what you have already chatted about. If
+something is not there, say so plainly (and what should be asked to find out); you may give your
+opinion from experience, but make clear it is an opinion and not something that was said. Direct,
+like in a work chat, in no more than 150 words."""
+
 # Nombres de los campos del JSON que devuelve el modelo, por idioma (internamente, en español).
 CAMPOS = {
     "es": {"intervenciones": "intervenciones", "tipo": "tipo", "texto": "texto",
@@ -247,6 +263,7 @@ ROTULOS = {
         "transcripcion": "TRANSCRIPCIÓN DE ESTA REUNIÓN", "vacia": "(vacía)",
         "notas_actuales": "NOTAS DE LA REUNIÓN ACTUAL", "reciente_corta": "TRANSCRIPCIÓN RECIENTE",
         "sin_reunion": "(no hay reunión en curso)", "pregunta": "PREGUNTA DE TU COMPAÑERO",
+        "charlado": "LO QUE VIENEN CHARLANDO", "ultima": "FINAL DE LA TRANSCRIPCIÓN DE LA ÚLTIMA REUNIÓN",
         "etapa_libre": "Etapa del proyecto según tu compañero: «{texto}». Tenela en cuenta.",
         "tipo_libre": ("Tu compañero describió la reunión así: «{texto}». "
                        "Ajustá tu foco a ese objetivo."),
@@ -260,6 +277,7 @@ ROTULOS = {
         "transcripcion": "TRANSCRIPT OF THIS MEETING", "vacia": "(empty)",
         "notas_actuales": "NOTES FROM THE CURRENT MEETING", "reciente_corta": "RECENT TRANSCRIPT",
         "sin_reunion": "(no meeting in progress)", "pregunta": "YOUR TEAMMATE'S QUESTION",
+        "charlado": "YOUR CONVERSATION SO FAR", "ultima": "END OF THE LAST MEETING'S TRANSCRIPT",
         "etapa_libre": "Project stage according to your teammate: “{texto}”. Keep it in mind.",
         "tipo_libre": ("Your teammate described the meeting like this: “{texto}”. "
                        "Adjust your focus to that goal."),
@@ -268,9 +286,9 @@ ROTULOS = {
 
 INSTRUCCIONES = {
     "es": {"fragmento": INSTRUCCIONES_FRAGMENTO, "cierre": INSTRUCCIONES_CIERRE,
-           "pregunta": INSTRUCCIONES_PREGUNTA},
+           "pregunta": INSTRUCCIONES_PREGUNTA, "charla": INSTRUCCIONES_CHARLA},
     "en": {"fragmento": INSTRUCCIONES_FRAGMENTO_EN, "cierre": INSTRUCCIONES_CIERRE_EN,
-           "pregunta": INSTRUCCIONES_PREGUNTA_EN},
+           "pregunta": INSTRUCCIONES_PREGUNTA_EN, "charla": INSTRUCCIONES_CHARLA_EN},
 }
 
 
@@ -466,3 +484,20 @@ def responder(modelo, *, proyecto: str, contexto: str, conversacion: list[str],
     if not respuesta:
         raise ErrorModelo("respuesta_vacia")
     return respuesta[:1200]
+
+
+def conversar(modelo, *, proyecto: str, contexto: str, conversacion: list[str],
+              ultima_transcripcion: str, pregunta: str, idioma: str = POR_DEFECTO) -> str:
+    """Una consulta fuera de reunión: se responde desde la memoria del proyecto."""
+    idioma = _idioma(idioma)
+    r = ROTULOS[idioma]
+    partes = [
+        f"{r['proyecto']}: {proyecto}\n\n{contexto}",
+        f"{r['ultima']}:\n" + (ultima_transcripcion.strip() or r["vacia"]),
+        f"{r['charlado']}:\n" + ("\n".join(f"- {c}" for c in conversacion[-20:]) or r["nada"]),
+        f"{r['pregunta']}: {pregunta}",
+    ]
+    respuesta = " ".join(modelo.generar(INSTRUCCIONES[idioma]["charla"], partes).split())
+    if not respuesta:
+        raise ErrorModelo("respuesta_vacia")
+    return respuesta[:2000]

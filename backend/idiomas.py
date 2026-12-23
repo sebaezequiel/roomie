@@ -102,9 +102,6 @@ MENSAJES = {
     "pregunta_vacia": {
         "es": "Escribí una pregunta.",
         "en": "Write a question."},
-    "empeza_para_preguntar": {
-        "es": "Empezá una reunión para preguntarle a Roomie.",
-        "en": "Start a meeting to ask Roomie."},
     "no_pude_responder": {
         "es": "No pude responder: {error}",
         "en": "I couldn't answer: {error}"},

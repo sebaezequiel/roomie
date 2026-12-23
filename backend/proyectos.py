@@ -6,6 +6,7 @@
         meeting_notes/     meeting_10-12-2026.txt: lo que Roomie dijo en cada reunión
         judgement/         judgement.txt: el criterio acumulado del proyecto
         transcripts/       lo que se escuchó en cada reunión (la materia prima)
+        chats/             chat_10-12-2026.txt: lo que charlaron fuera de las reuniones
         notes/             notas libres que quieras agregar a mano
 
 Todo es texto plano: se puede leer y editar a mano, y Roomie lo vuelve a leer en cada reunión.
@@ -23,9 +24,10 @@ from pathlib import Path
 
 from backend.idiomas import POR_DEFECTO, Traducible, tipo_para_el_modelo
 
-SUBCARPETAS = ("architecture", "meeting_notes", "judgement", "transcripts", "notes")
+SUBCARPETAS = ("architecture", "meeting_notes", "judgement", "transcripts", "notes", "chats")
 NOMBRE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 REUNION = re.compile(r"meeting_(\d{2})-(\d{2})-(\d{4})(?:_(\d+))?\.txt")
+CHARLA = re.compile(r"chat_(\d{2})-(\d{2})-(\d{4})\.txt")
 LINEA = re.compile(r"\[(\d{2}:\d{2}:\d{2})\] ([A-ZÁÉÍÓÚÑ]+): (.*)")
 TIPOS = {  # tipo interno -> etiqueta en el archivo
     "pregunta": "PREGUNTA",
@@ -214,6 +216,60 @@ class Proyectos:
         self.crear(nombre, idioma)
         return carpeta
 
+    def reciente(self) -> str | None:
+        """El proyecto en el que se escribió algo por última vez."""
+        def ultimo_cambio(nombre: str) -> float:
+            return max((r.stat().st_mtime for r in (self.raiz / nombre).rglob("*") if r.is_file()),
+                       default=0.0)
+
+        return max((p["nombre"] for p in self.listar()), key=ultimo_cambio, default=None)
+
+    # ---------- Charlas fuera de las reuniones ----------
+
+    def anotar_charla(self, nombre: str, tipo: str, texto: str, ahora: datetime,
+                      idioma: str = POR_DEFECTO) -> dict:
+        """Agrega una línea a la charla del día y la devuelve como globo."""
+        carpeta = self.asegurar(nombre, idioma) / "chats"
+        ruta = carpeta / f"chat_{ahora:%d-%m-%Y}.txt"
+        etiquetas = ROTULOS.get(idioma, ROTULOS[POR_DEFECTO])["etiquetas"]
+        with ruta.open("a", encoding="utf-8") as f:
+            f.write(f"[{ahora:%H:%M:%S}] {etiquetas[tipo]}: {una_linea(texto)}\n")
+        return self._globo_de_charla(nombre, f"{ahora:%d-%m-%Y}", len(_texto(ruta).splitlines()),
+                                     f"{ahora:%H:%M:%S}", tipo, una_linea(texto))
+
+    @staticmethod
+    def _globo_de_charla(nombre, dia, linea, hora, tipo, texto) -> dict:
+        return {"id": f"{dia}.{linea}", "tipo": tipo, "texto": texto, "hora": hora,
+                "reunion": f"charla:{nombre}"}
+
+    def charla(self, nombre: str, desde: datetime | None = None, maximo: int = 40) -> list[dict]:
+        """Los últimos globos de la charla, del más viejo al más nuevo; `desde` descarta los
+        anteriores a ese momento."""
+        carpeta = self.raiz / nombre / "chats"
+        if not NOMBRE.fullmatch(nombre) or not carpeta.is_dir():
+            return []
+        dias = []
+        for ruta in carpeta.iterdir():
+            m = CHARLA.fullmatch(ruta.name)
+            if m:
+                dia, mes, anio = map(int, m.groups())
+                dias.append((datetime(anio, mes, dia), ruta))
+        globos = []
+        for fecha, ruta in sorted(dias, reverse=True):
+            del_dia = []
+            for numero, linea in enumerate(_texto(ruta).splitlines(), 1):
+                m = LINEA.fullmatch(linea.strip())
+                if not m or m.group(2) not in ETIQUETAS:
+                    continue
+                momento = datetime.combine(fecha.date(), datetime.strptime(m.group(1), "%H:%M:%S").time())
+                if desde is None or momento >= desde.replace(microsecond=0):
+                    del_dia.append(self._globo_de_charla(
+                        nombre, f"{fecha:%d-%m-%Y}", numero, m.group(1), ETIQUETAS[m.group(2)], m.group(3)))
+            globos = del_dia + globos
+            if len(globos) >= maximo:
+                break
+        return globos[-maximo:]
+
     # ---------- Reuniones ----------
 
     def reuniones(self, nombre: str) -> list[str]:
@@ -365,7 +421,7 @@ class Proyectos:
         return "\n\n".join(partes)
 
     def contexto(self, nombre: str, excluir: str | None = None, maximo: int = 40_000,
-                 idioma: str = POR_DEFECTO) -> str:
+                 idioma: str = POR_DEFECTO, reuniones: int = 3) -> str:
         """Lo que Roomie sabe del proyecto, de lo más importante a lo menos importante."""
         c = CONTEXTO.get(idioma, CONTEXTO[POR_DEFECTO])
         bloques = [
@@ -373,7 +429,7 @@ class Proyectos:
             (c["arquitectura"], self.arquitectura_en_texto(nombre), 12_000),
             (c["notas"], self.notas_libres(nombre), 8_000),
         ]
-        anteriores = [a for a in self.reuniones(nombre) if a != excluir][-3:]
+        anteriores = [a for a in self.reuniones(nombre) if a != excluir][-reuniones:]
         resumenes = []
         for archivo in reversed(anteriores):
             r = self.leer_reunion(nombre, archivo)

@@ -142,8 +142,8 @@ def test_idioma_de_la_sala(cliente, remoto, cfg, modelo, reloj):
     assert [t["nombre"] for t in cliente.get("/api/tipos-de-reunion").json()][0] == "First meeting"
     assert [e["nombre"] for e in cliente.get("/api/etapas").json()] == ["New", "Ongoing", "Joining"]
     # Los errores también llegan en el idioma de la sala.
-    r = cliente.post("/api/reunion/pregunta", json={"texto": "hola"})
-    assert r.status_code == 409 and r.json()["detail"] == "Start a meeting to ask Roomie."
+    r = cliente.post("/api/reunion/pregunta", json={"texto": " "})
+    assert r.status_code == 409 and r.json()["detail"] == "Write a question."
     r = cliente.post("/api/reunion", json={"proyecto": "Banco", "etapa": "en_curso"})
     assert r.status_code == 400 and "Joining" in r.json()["detail"]
     assert remoto.get("/api/estado").json()["detail"] == "You need to sign in."

@@ -13,7 +13,7 @@ const leyenda = (estado) => conPrefijo("leyenda", estado, estado);
 const app = {
   sesion: null,
   sala: null,
-  archivo: null,          // reunión que se está mostrando
+  vista: null,            // qué se está mostrando: reunión y proyecto
   vistas: new Set(),      // globos ya dibujados
   desfase: 0,             // reloj local - reloj del servidor, en segundos
   fuente: null,
@@ -171,6 +171,9 @@ for (const d of document.querySelectorAll("dialog")) d.close = () => cerrarVenta
 const reunion = () => app.sala && app.sala.reunion;
 const enCurso = () => Boolean(reunion() && reunion().estado === "activa");
 const capturandoAca = () => Boolean(app.captura && app.captura.activa);
+// Con la reunión en curso (o cerrándose) lo que se pregunta va a sus notas; sin reunión, es una charla.
+const enReunion = () => Boolean(reunion() && reunion().estado !== "cerrada");
+const vistaDe = (s) => `${s.reunion ? s.reunion.archivo : ""}|${s.proyecto || ""}`;
 
 // ---------- Sesión y conexión ----------
 
@@ -246,8 +249,9 @@ function limpiarBurbujas() {
 function aplicarInicio(s) {
   if (app.idiomaPendiente) enviarIdioma(app.idiomaPendiente);
   limpiarBurbujas();
-  app.archivo = s.reunion ? s.reunion.archivo : null;
-  for (const b of (s.reunion && s.reunion.burbujas) || []) agregarBurbuja(b, false);
+  app.sala = s;
+  app.vista = vistaDe(s);
+  for (const b of [...((s.reunion && s.reunion.burbujas) || []), ...(s.charla || [])]) agregarBurbuja(b, false);
   aplicarEstado(s);
   const lista = $("burbujas");
   lista.scrollTop = lista.scrollHeight;
@@ -259,24 +263,27 @@ async function refrescar() {
 }
 
 function aplicarEstado(s) {
-  const archivo = s.reunion ? s.reunion.archivo : null;
-  if (archivo !== app.archivo) { app.sala = s; refrescar(); return; }
+  if (vistaDe(s) !== app.vista) { app.sala = s; refrescar(); return; }
   app.sala = s;
   app.desfase = Date.now() / 1000 - s.ahora;
   if (!app.idiomaPendiente && s.idioma && s.idioma !== idioma()) { adoptarIdioma(s.idioma); return; }
 
   const tipo = s.reunion && s.reunion.estado !== "cerrada" && s.reunion.tipo ? ` · ${s.reunion.tipo}` : "";
   document.title = s.proyecto ? `Roomie - ${s.proyecto}${tipo}` : "Roomie";
-  $("titulo").textContent = `Roomie - ${s.proyecto || t("sala.sin_proyecto")}${tipo}`;
+  $("titulo").textContent = `Roomie${tipo}`;
+  const selector = $("selector-proyecto");
+  selector.textContent = s.proyecto || t("sala.sin_proyecto");
+  selector.title = t("proyecto.abrir");
   const mascota = $("mascota");
   mascota.dataset.estado = s.roomie;
   $("estado-roomie").textContent = leyenda(s.roomie);
 
   const r = s.reunion;
-  const hayReunion = Boolean(r);
-  $("pregunta").disabled = !hayReunion;
-  $("enviar-pregunta").disabled = !hayReunion;
-  $("pregunta").placeholder = hayReunion ? t("sala.preguntale") : t("sala.empeza_para_preguntar");
+  selector.disabled = enReunion();   // en plena reunión no se cambia de proyecto
+  $("pregunta").disabled = false;
+  $("enviar-pregunta").disabled = false;
+  $("pregunta").placeholder = !enReunion() && s.proyecto
+    ? t("sala.preguntale_sobre", { proyecto: s.proyecto }) : t("sala.preguntale");
 
   // La captura de esta pantalla sigue a la sala (por ejemplo, si cierran desde el celular).
   if (app.captura) {
@@ -349,7 +356,7 @@ function pintarVacio() {
   const enPc = puedeCapturar();
   if (!s || !s.proyecto) {
     vacio.textContent = t("vacio.sin_proyecto");
-  } else if (!enCurso()) {
+  } else if (!enReunion()) {
     vacio.textContent = t(enPc ? "vacio.listo_pc" : "vacio.listo_remoto", { proyecto: s.proyecto });
   } else {
     vacio.textContent = t("vacio.escuchando", { cada: duracion(s.intervalo_segundos) });
@@ -365,23 +372,29 @@ function crearBurbuja(b) {
     el("p", { class: "texto" }, b.texto));
 }
 
+// El último globo de Roomie (o nada, si lo último es el resumen) apunta a la mascota.
 function marcarUltima() {
-  const globos = [...$("burbujas").querySelectorAll(".burbuja")];
-  globos.forEach((g) => g.classList.remove("ultima"));
-  const ultima = globos.reverse().find((g) => g.dataset.tipo !== "usuario");
-  if (ultima && !$("burbujas").querySelector(".resumen")) ultima.classList.add("ultima");
+  const nodos = [...$("burbujas").querySelectorAll(".burbuja, .resumen")];
+  nodos.forEach((n) => n.classList.remove("ultima"));
+  const ultima = nodos.reverse().find((n) => n.dataset.tipo !== "usuario");
+  if (ultima && ultima.classList.contains("burbuja")) ultima.classList.add("ultima");
 }
 
 function agregarBurbuja(b, nueva) {
-  if (b.reunion !== app.archivo) { refrescar(); return; }
+  const charla = b.reunion.startsWith("charla:");
+  if (charla) {
+    // La charla de otro proyecto, o mientras hay reunión, no va en esta pantalla.
+    if (enReunion() || b.reunion !== `charla:${app.sala && app.sala.proyecto}`) return;
+  } else if (!reunion() || b.reunion !== reunion().archivo) { refrescar(); return; }
   const clave = `${b.reunion}#${b.id}`;
   if (app.vistas.has(clave)) return;
   app.vistas.add(clave);
   const lista = $("burbujas");
   const abajo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 240;
   const nodo = crearBurbuja(b);
-  const resumen = lista.querySelector(".resumen");
-  lista.insertBefore(nodo, resumen);
+  // Lo de la reunión va antes del resumen; la charla, después de todo.
+  if (charla) nodo.classList.add("charla");
+  lista.insertBefore(nodo, charla ? null : lista.querySelector(".resumen"));
   marcarUltima();
   pintarVacio();
   if (nueva) {
@@ -417,7 +430,7 @@ function pintarResumen() {
     datos.resumen.length ? el("ul", {}, datos.resumen.map((x) => el("li", {}, x))) : el("p", {}, t("resumen.sin_novedades")),
     datos.pendientes.length ? [el("h4", {}, t("resumen.pendientes")), el("ul", {}, datos.pendientes.map((x) => el("li", {}, x)))] : null,
     pie ? el("p", { class: "pie-resumen" }, pie) : null);
-  lista.append(tarjeta);
+  lista.insertBefore(tarjeta, lista.querySelector(".burbuja.charla"));
   marcarUltima();
   if (!nueva) return;
   hablar();
@@ -454,7 +467,7 @@ const ACCIONES = {
   salir: async () => { await api("/api/sesion", { method: "DELETE" }); location.reload(); },
   empezar: dialogoEmpezar,
   pausar: async () => { await api("/api/reunion/pausa", { json: { pausada: !reunion().pausada } }); },
-  preguntar: () => { if ($("pregunta").disabled) avisar(t("sala.empeza_para_preguntar")); else $("pregunta").focus(); },
+  preguntar: () => $("pregunta").focus(),
   cerrar: dialogoCerrar,
   "ver-reuniones": dialogoReuniones,
   "ver-criterio": dialogoCriterio,
@@ -472,6 +485,10 @@ document.querySelectorAll("[data-accion]").forEach((b) => {
 });
 
 // ---------- Diálogos ----------
+
+$("selector-proyecto").addEventListener("click", () => {
+  dialogoAbrirProyecto().catch((error) => avisar(error.message, "error"));
+});
 
 const dialogo = $("dialogo");
 $("dialogo-cerrar").addEventListener("click", () => dialogo.close());
@@ -525,6 +542,7 @@ async function dialogoAbrirProyecto() {
   const proyectos = await api("/api/proyectos");
   const lista = el("div", { class: "lista" }, proyectos.map((p) => el("button", {
     type: "button",
+    "aria-current": app.sala && app.sala.proyecto === p.nombre ? "true" : false,
     onclick: async () => {
       try {
         await api("/api/proyecto", { json: { nombre: p.nombre } });
@@ -835,6 +853,7 @@ async function dialogoArquitectura() {
 function dialogoAyuda() {
   abrirDialogo(t("ayuda.titulo"),
     el("p", {}, t("ayuda.que_es")),
+    el("p", {}, t("ayuda.charla")),
     el("p", {}, t("ayuda.intervalo", { cada: duracion(app.sala ? app.sala.intervalo_segundos : 60) })),
     el("p", {}, t("ayuda.cierre")),
     el("p", {}, t("ayuda.celular")));
@@ -875,12 +894,13 @@ $("form-pregunta").addEventListener("submit", async (e) => {
   } catch (error) {
     avisar(error.message, "error");
   } finally {
-    $("enviar-pregunta").disabled = !reunion();
+    $("enviar-pregunta").disabled = false;
   }
 });
 
 // ---------- Bienvenida ----------
-// Al abrir Roomie siempre se espera acá, sin entrar a ninguna reunión, hasta tocar «Iniciar Roomie».
+// Al abrir Roomie siempre se espera acá, sin entrar a ninguna reunión, hasta tocar «Iniciar Roomie»
+// (que propone una reunión) o «Solo hacerle una pregunta» (que va directo a la charla).
 
 let avisarListo;
 const listo = new Promise((r) => { avisarListo = r; });
@@ -928,10 +948,10 @@ $("idioma").addEventListener("change", (e) => {
   enviarIdioma(e.target.value);
 });
 
-$("iniciar").addEventListener("click", async () => {
-  const boton = $("iniciar");
+async function entrarALaSala(boton, paraCharlar) {
   if (boton.disabled) return;
-  boton.disabled = true;
+  $("iniciar").disabled = true;
+  $("charlar").disabled = true;
   $("idioma").disabled = true;
   await listo;
   const bienvenida = $("bienvenida");
@@ -960,9 +980,12 @@ $("iniciar").addEventListener("click", async () => {
   soltarAnimaciones(bienvenida);
   await terminada(entrada);
 
-  const r = reunion();
-  if (!(r && r.estado !== "cerrada")) pantallaInicio().catch((error) => avisar(error.message, "error"));
-});
+  if (paraCharlar) $("pregunta").focus();
+  else if (!enReunion()) pantallaInicio().catch((error) => avisar(error.message, "error"));
+}
+
+$("iniciar").addEventListener("click", () => entrarALaSala($("iniciar"), false));
+$("charlar").addEventListener("click", () => entrarALaSala($("charlar"), true));
 
 traducirPagina();
 repintarIdioma();

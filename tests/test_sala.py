@@ -133,7 +133,7 @@ def test_cierre_fallido_se_puede_reintentar(sala, modelo):
 
 def test_preguntar(sala, modelo, bus):
     with pytest.raises(Conflicto):
-        sala.preguntar("hola")
+        sala.preguntar("   ")
     sala.empezar("banco")
     modelo.responder("Preguntaría por el volumen diario.")
     respuesta = sala.preguntar("¿Qué pregunto sobre costos?")

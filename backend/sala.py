@@ -5,6 +5,9 @@ Roomie trabaja solo con lo que escucha: no recibe imágenes de la pantalla.
 Cada cambio se publica en el bus, y cada pantalla conectada (PC o celular) lo recibe por
 Server-Sent Events. Así todos ven exactamente lo mismo, también en el mismo idioma: el idioma es
 de la sala y se guarda en la carpeta de datos.
+
+Con una reunión en curso, lo que se le pregunta a Roomie va a las notas de la reunión. Sin reunión,
+es una charla sobre el proyecto elegido: responde desde su memoria y queda en chats/.
 """
 
 import asyncio
@@ -27,7 +30,8 @@ TRANSCRIPCION_RECIENTE = 6_000   # caracteres que acompañan a cada fragmento
 ESPERA_REINTENTO = 5             # segundos
 TIPOS_DE_ROOMIE = set(cerebro.TIPOS_INTERVENCION)
 PROYECTO_GENERAL = "general"     # si no se indica proyecto
-PREFERENCIAS = "preferencias.json"  # en la carpeta de datos: el idioma elegido
+PREFERENCIAS = "preferencias.json"  # en la carpeta de datos: el idioma y el proyecto elegidos
+REUNIONES_EN_LA_CHARLA = 10         # resúmenes de reuniones que se releen al charlar
 
 
 class Conflicto(Traducible, RuntimeError):
@@ -97,24 +101,35 @@ class Sala:
         self.bus = bus
         self.reloj = reloj
         self.reunion: Reunion | None = None
-        self.proyecto: str | None = None
         self.trabajando: str | None = None   # lo que hace la cola: "fragmento" | "cierre"
         self.preguntas = 0                   # preguntas respondiéndose en este momento
         self.aviso: dict | None = None
-        self.idioma = self._leer_idioma()
+        preferencias = self._leer_preferencias()
+        self.idioma = idiomas.normalizar(preferencias.get("idioma"))
+        # Al reiniciar sigue el proyecto elegido, para poder charlar sin elegirlo de nuevo.
+        elegido = preferencias.get("proyecto")
+        self.proyecto: str | None = (elegido if isinstance(elegido, str) and proyectos.existe(elegido)
+                                     else proyectos.reciente())
         self._candado = threading.RLock()
         self._cola: queue.Queue = queue.Queue()
         self._hilo = threading.Thread(target=self._trabajar, name="roomie-cola", daemon=True)
         self._hilo.start()
 
-    # ---------- Idioma ----------
+    # ---------- Preferencias ----------
 
-    def _leer_idioma(self) -> str:
+    def _leer_preferencias(self) -> dict:
         try:
             datos = json.loads((self.cfg.carpeta_datos / PREFERENCIAS).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return idiomas.POR_DEFECTO
-        return idiomas.normalizar(datos.get("idioma") if isinstance(datos, dict) else None)
+            return {}
+        return datos if isinstance(datos, dict) else {}
+
+    def _guardar_preferencias(self) -> None:
+        """Llamar con el candado tomado."""
+        escribir_atomico(self.cfg.carpeta_datos / PREFERENCIAS,
+                         json.dumps({"idioma": self.idioma, "proyecto": self.proyecto}))
+
+    # ---------- Idioma ----------
 
     def cambiar_idioma(self, idioma: str) -> None:
         """Cambia el idioma de toda la sala: interfaz, globos nuevos, archivos y voz."""
@@ -122,7 +137,7 @@ class Sala:
             raise Conflicto("idioma_invalido")
         with self._candado:
             self.idioma = idioma
-            escribir_atomico(self.cfg.carpeta_datos / PREFERENCIAS, json.dumps({"idioma": idioma}))
+            self._guardar_preferencias()
         self._avisar_estado()
 
     def _tipo(self, r: Reunion, idioma: str) -> tuple[str, str]:
@@ -150,9 +165,16 @@ class Sala:
             return "pausa"
         return "escuchando" if r.capturando else "atento"
 
+    def _reunion_visible(self) -> Reunion | None:
+        """La reunión que muestran las pantallas. Una ya cerrada se oculta al pasar a otro proyecto."""
+        r = self.reunion
+        if r and r.estado == "cerrada" and r.proyecto != self.proyecto:
+            return None
+        return r
+
     def estado(self, con_burbujas: bool = False) -> dict:
         with self._candado:
-            r = self.reunion
+            r = self._reunion_visible()
             reunion = None
             if r:
                 reunion = {
@@ -165,7 +187,14 @@ class Sala:
                 }
                 if con_burbujas:
                     reunion["burbujas"] = list(r.burbujas)
+            charla = {}
+            if con_burbujas:
+                # Debajo de una reunión cerrada solo va lo que se charló después de empezarla.
+                en_curso = r is not None and r.estado != "cerrada"
+                charla["charla"] = [] if en_curso or not self.proyecto else self.proyectos.charla(
+                    self.proyecto, desde=r.inicio if r else None)
             return {
+                **charla,
                 "proyecto": self.proyecto, "reunion": reunion, "roomie": self._roomie(),
                 "aviso": self.aviso, "intervalo_segundos": self.cfg.intervalo_segundos,
                 "modelo": getattr(self.modelo, "nombre", "?"), "ahora": self.reloj().timestamp(),
@@ -205,7 +234,8 @@ class Sala:
             if self.reunion and self.reunion.estado != "cerrada" and self.reunion.proyecto != nombre:
                 raise Conflicto("reunion_en_otro_proyecto")
             self.proyecto = nombre
-        self._avisar_estado()
+            self._guardar_preferencias()
+        self._avisar_todo()   # cambia la charla que se muestra
 
     def empezar(self, proyecto: str = "", tipo: str = "", etapa: str = "") -> dict:
         """Empieza una reunión. El proyecto se crea si no existe (si existe, Roomie usa su
@@ -226,6 +256,7 @@ class Sala:
             self.reunion = r
             self.proyecto = nombre
             self.aviso = None
+            self._guardar_preferencias()
         self._avisar_todo()
         return self.estado()
 
@@ -281,8 +312,10 @@ class Sala:
             raise Conflicto("pregunta_vacia")
         with self._candado:
             r = self.reunion
-            if not r:
-                raise Conflicto("empeza_para_preguntar")
+            en_reunion = r is not None and r.estado != "cerrada"
+        if not en_reunion:
+            return self._charlar(texto)
+        with self._candado:
             idioma = self.idioma
             self._agregar_burbuja(r, "usuario", texto)
             conversacion = self._notas(r, idioma)
@@ -305,6 +338,45 @@ class Sala:
             burbuja = self._agregar_burbuja(r, "respuesta", respuesta)
         self._avisar_estado()
         return burbuja
+
+    def _anotar_charla(self, proyecto: str, tipo: str, texto: str, idioma: str) -> dict:
+        """Llamar con el candado tomado."""
+        globo = self.proyectos.anotar_charla(proyecto, tipo, texto, self.reloj(), idioma)
+        self.bus.publicar("burbuja", globo)
+        return globo
+
+    def _charlar(self, texto: str) -> dict:
+        """Una pregunta fuera de reunión, sobre el proyecto elegido (o "general" si no hay)."""
+        with self._candado:
+            idioma = self.idioma
+            proyecto = self.proyecto
+            if not proyecto:
+                proyecto = self.proyecto = self.proyectos.crear(PROYECTO_GENERAL, idioma)
+                self._guardar_preferencias()
+            conversacion = [f"{tipo_para_el_modelo(b['tipo'], idioma)}: {b['texto']}"
+                            for b in self.proyectos.charla(proyecto, maximo=20)]
+            self._anotar_charla(proyecto, "usuario", texto, idioma)
+            self.preguntas += 1
+        self._avisar_estado()
+        try:
+            reuniones = self.proyectos.reuniones(proyecto)
+            ultima = self.proyectos.transcripcion(proyecto, reuniones[-1]) if reuniones else ""
+            respuesta = self._con_reintento(lambda: cerebro.conversar(
+                self.modelo, proyecto=proyecto,
+                contexto=self.proyectos.contexto(proyecto, idioma=idioma,
+                                                 reuniones=REUNIONES_EN_LA_CHARLA),
+                conversacion=conversacion, ultima_transcripcion=ultima[-TRANSCRIPCION_RECIENTE:],
+                pregunta=texto, idioma=idioma))
+        except ErrorModelo as error:
+            self._avisar_error("no_pude_responder", error=error)
+            raise
+        finally:
+            with self._candado:
+                self.preguntas -= 1
+        with self._candado:
+            globo = self._anotar_charla(proyecto, "respuesta", respuesta, idioma)
+        self._avisar_estado()
+        return globo
 
     # ---------- Trabajo en segundo plano ----------
 

@@ -8,6 +8,8 @@ Lo que aprende queda en una carpeta por proyecto: notas de cada reunión, su cri
 
 La PC y el celular muestran la misma reunión en vivo: no son sesiones distintas.
 
+Y no hace falta una reunión para hablarle: en cualquier momento, desde la PC o el celular, [preguntale sobre un proyecto](#charlar-sin-reunión) y responde con lo que aprendió hasta ahora.
+
 Roomie funciona en español o en inglés: se elige en la pantalla de bienvenida (ver [Idioma](#idioma)).
 
 ## Estructura
@@ -107,7 +109,7 @@ En Linux y macOS, `Ctrl+C` en la terminal cierra Roomie.
 
 ### 3. (Opcional) Versión móvil
 
-El celular muestra la misma reunión que la computadora, en vivo: los mismos globos, y desde ahí podés preguntar, pausar o cerrar la reunión. La captura del audio se sigue haciendo siempre desde la computadora, así que Roomie tiene que estar abierta ahí.
+El celular muestra la misma reunión que la computadora, en vivo: los mismos globos, y desde ahí podés preguntar (con o sin reunión en curso), pausar o cerrar la reunión. La captura del audio se sigue haciendo siempre desde la computadora, así que Roomie tiene que estar abierta ahí.
 
 Roomie nunca se expone a internet ni a tu red local: escucha solo en `127.0.0.1` y se publica en tu red privada de [Tailscale](https://tailscale.com), con HTTPS y una clave propia. Solo los dispositivos de tu cuenta de Tailscale pueden llegar a la dirección.
 
@@ -173,7 +175,7 @@ El intervalo va de 15 s a 15 min. Por ejemplo, `2` + `m` analiza cada dos minuto
 
 ## Uso
 
-0. **Bienvenida.** Al abrir Roomie aparece la bienvenida con el botón **Iniciar Roomie** y, debajo, **Idioma** (*Spanish* o *English*). Ver [Idioma](#idioma).
+0. **Bienvenida.** Al abrir Roomie aparece la bienvenida con dos botones: **Iniciar Roomie** (para una reunión) y **Solo hacerle una pregunta** (va directo a [la charla](#charlar-sin-reunión)). Debajo está **Idioma** (*Spanish* o *English*). Ver [Idioma](#idioma).
 1. **Pantalla de inicio.** Al abrir Roomie en la PC te pide tres datos opcionales:
    - **Proyecto**: si ya existe, Roomie avisa que lo reconoce y usa su memoria; si no, crea la carpeta. Vacío: usa `general`.
    - **Etapa**:
@@ -188,6 +190,15 @@ El intervalo va de 15 s a 15 min. Por ejemplo, `2` + `m` analiza cada dos minuto
 4. **Cerrar reunión** (menú Reunión). Roomie escribe el resumen y las preguntas abiertas, reescribe el criterio del proyecto y la arquitectura (`architecture.txt`).
 
 La pestaña de Roomie en la PC tiene que quedar abierta mientras dura la reunión (puede estar en segundo plano). Si dejás de compartir, la reunión sigue abierta y podés volver a compartir desde Reunión › Compartir audio.
+
+## Charlar sin reunión
+
+Roomie está disponible siempre, con o sin reunión. Escribile en la caja de abajo y responde desde la memoria del proyecto elegido: criterio, arquitectura, notas, resúmenes de las últimas reuniones (hasta 10), el final de la última transcripción y lo que vienen charlando. Si algo no está ahí, lo dice.
+
+- El proyecto se elige arriba a la derecha (o en Archivo › Abrir proyecto). Roomie recuerda el último, también al reiniciar. Sin ningún proyecto, la charla va a `general`.
+- La charla es la misma en la PC y en el celular, y queda en `projects/<proyecto>/chats/`.
+- Con una reunión en curso, lo que preguntes va a las notas de la reunión, como siempre.
+- La charla **lee** la memoria pero no la modifica: el criterio y la arquitectura se reescriben solo al cerrar una reunión. Para que Roomie recuerde un dato que le contaste, agregalo en Ver › Criterio.
 
 ## Idioma
 
@@ -217,7 +228,8 @@ projects/banco/
 │   ├── judgement.txt              # el criterio acumulado del proyecto
 │   └── historial/                 # versiones anteriores del criterio
 ├── transcripts/                   # lo que se escuchó en cada reunión
-└── notes/                         # notas libres que quieras sumar
+├── notes/                         # notas libres que quieras sumar
+└── chats/                         # lo que charlaron fuera de las reuniones (chat_10-12-2026.txt)
 ```
 
 Todo es texto plano y se puede editar a mano. En cada análisis Roomie lee el criterio, la arquitectura (`architecture.txt` y los demás `.txt`, `.md`, etc. de `architecture/`; las imágenes y los `.drawio` se ignoran), las notas y el resumen de las últimas reuniones.

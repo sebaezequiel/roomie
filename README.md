@@ -8,6 +8,8 @@ What it learns is kept in one folder per project: notes from each meeting, its a
 
 The PC and the phone show the same meeting live: they are not separate sessions.
 
+And you don't need a meeting to talk to it: at any time, from the PC or the phone, [ask it about a project](#chat-without-a-meeting) and it answers with what it has learned so far.
+
 Roomie works in English or Spanish: you choose on the welcome screen (see [Language](#language)).
 
 ## Structure
@@ -107,7 +109,7 @@ On Linux and macOS, `Ctrl+C` in the terminal closes Roomie.
 
 ### 3. (Optional) Mobile version
 
-The phone shows the same meeting as the computer, live: the same bubbles, and from there you can ask questions, pause or close the meeting. Audio capture always happens on the computer, so Roomie has to be open there.
+The phone shows the same meeting as the computer, live: the same bubbles, and from there you can ask questions (with or without a meeting in progress), pause or close the meeting. Audio capture always happens on the computer, so Roomie has to be open there.
 
 Roomie is never exposed to the internet or to your local network: it only listens on `127.0.0.1` and is published on your private [Tailscale](https://tailscale.com) network, with HTTPS and its own password. Only the devices on your Tailscale account can reach the address.
 
@@ -173,7 +175,7 @@ The interval ranges from 15 s to 15 min. For example, `2` + `m` analyzes every t
 
 ## Usage
 
-0. **Welcome.** When you open Roomie you get the welcome screen with the **Start Roomie** button and, below it, **Language** (*Spanish* or *English*). See [Language](#language).
+0. **Welcome.** When you open Roomie, the welcome screen shows two buttons: **Start Roomie** (for a meeting) and **Just ask a question** (goes straight to [the chat](#chat-without-a-meeting)). Below them is **Language** (*Spanish* or *English*). See [Language](#language).
 1. **Start screen.** On the PC, Roomie asks for three optional details:
    - **Project**: if it already exists, Roomie says it recognizes it and uses its memory; if not, it creates the folder. Empty: uses `general`.
    - **Stage**:
@@ -188,6 +190,15 @@ The interval ranges from 15 s to 15 min. For example, `2` + `m` analyzes every t
 4. **Close meeting** (Meeting menu). Roomie writes the summary and the open questions, and rewrites the project's judgement and the architecture (`architecture.txt`).
 
 Roomie's tab on the PC has to stay open for the whole meeting (it can be in the background). If you stop sharing, the meeting stays open and you can share again from Meeting › Share audio.
+
+## Chat without a meeting
+
+Roomie is always available, with or without a meeting. Type in the box at the bottom and it answers from the memory of the selected project: judgement, architecture, notes, summaries of the latest meetings (up to 10), the end of the last transcript and your conversation so far. If something isn't there, it says so.
+
+- Pick the project at the top right (or File › Open project). Roomie remembers the last one, also after a restart. With no projects at all, the chat goes to `general`.
+- The chat is the same on the PC and the phone, and is kept in `projects/<project>/chats/`.
+- While a meeting is in progress, your questions go to the meeting notes, as before.
+- The chat **reads** the memory but doesn't change it: judgement and architecture are only rewritten when a meeting closes. To make Roomie remember something you told it, add it in View › Judgement.
 
 ## Language
 
@@ -217,7 +228,8 @@ projects/bank/
 │   ├── judgement.txt              # the project's accumulated judgement
 │   └── historial/                 # previous versions of the judgement
 ├── transcripts/                   # what was heard in each meeting
-└── notes/                         # free notes you want to add
+├── notes/                         # free notes you want to add
+└── chats/                         # what you chatted about outside meetings (chat_10-12-2026.txt)
 ```
 
 Everything is plain text and can be edited by hand. In each analysis Roomie reads the judgement, the architecture (`architecture.txt` and the other `.txt`, `.md`, etc. in `architecture/`; images and `.drawio` files are ignored), the notes and the summary of the latest meetings.
